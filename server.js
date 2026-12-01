@@ -4324,105 +4324,178 @@ app.get("/propriedades-por-cliente", async (req, res) => {
 });
 
 
-// ================= PROPRIEDADES (DADOS COMPLETOS) POR PROPRIETÁRIO =================
+// ================= PROPRIEDADES AGRUPADAS POR CIB (PROPRIETÁRIO) =================
+
 app.get("/propriedades-tabela-por-proprietario", async (req, res) => {
-  try {
-    const { cliente_id, proprietario_id } = req.query;
+    try {
 
-    if (!cliente_id || !proprietario_id) {
-      return res.status(400).json({
-        erro: "cliente_id e proprietario_id são obrigatórios"
-      });
+        const { cliente_id, proprietario_id } = req.query;
+
+        if (!cliente_id || !proprietario_id) {
+            return res.status(400).json({
+                erro: "cliente_id e proprietario_id são obrigatórios"
+            });
+        }
+
+        const propriedades = await db
+            .collection("propriedades")
+            .aggregate([
+
+                {
+                    $match: {
+                        cliente_id: String(cliente_id),
+                        proprietario_id: String(proprietario_id)
+                    }
+                },
+
+                {
+                    $sort: {
+                        cib: 1,
+                        referencia: 1
+                    }
+                },
+
+                {
+                    $project: {
+                        _id: 1,
+                        proprietario_id: 1,
+                        tipo: 1,
+                        fase: 1,
+                        referencia: 1,
+                        status: 1,
+                        comissao: 1,
+                        percentual: 1,
+                        vendidos: 1,
+                        tokenqtd: 1,
+                        tokenresto: 1,
+                        tokenrealcor: 1,
+                        logradouro: 1,
+                        numero: 1,
+                        complemento: 1,
+                        bairro: 1,
+                        municipio: 1,
+                        uf: 1,
+                        cib: 1,
+                        cnm: 1,
+                        cep: 1,
+                        blq: 1,
+                        unidade: 1
+                    }
+                },
+
+                {
+                    $group: {
+                        _id: "$cib",
+                        propriedades: { $push: "$$ROOT" }
+                    }
+                },
+
+                {
+                    $sort: {
+                        _id: 1
+                    }
+                }
+
+            ])
+            .toArray();
+
+        return res.json(propriedades);
+
+    } catch (err) {
+
+        console.error("Erro propriedades-tabela-por-proprietario:", err);
+
+        return res.status(500).json({
+            erro: "Erro ao buscar propriedades por proprietário."
+        });
     }
-
-    const propriedades = await db
-      .collection("propriedades")
-      .find({ cliente_id, proprietario_id })
-      .project({
-        _id: 1,
-	proprietario_id: 1,
-        tipo: 1,
-	fase: 1,
-        referencia: 1,
-        status: 1,
-	comissao: 1,
-	percentual: 1,
-        vendidos: 1,
-        tokenqtd: 1,
-        tokenresto: 1,
-        tokenrealcor: 1,
-        logradouro: 1,
-        numero: 1,
-        complemento: 1,
-        bairro: 1,
-        municipio: 1,
-        uf: 1,
-	cib: 1,
-	cnm: 1,
-	cep: 1,
-	blq: 1,
-	unidade: 1
-      })
-      .sort({ razao: 1 })
-      .toArray();
-
-    res.json(propriedades);
-
-  } catch (err) {
-    console.error("Erro propriedades-tabela-por-proprietario:", err);
-    res.status(500).json([]);
-  }
 });
 
-// ================= PROPRIEDADES (DADOS COMPLETOS) POR CLIENTE =================
+// ================= PROPRIEDADES AGRUPADAS POR CIB (CLIENTE) =================
+
 app.get("/propriedades-tabela-por-cliente", async (req, res) => {
-  try {
-    const { cliente_id } = req.query;
+    try {
 
-    if (!cliente_id) {
-      return res.status(400).json({
-        erro: "cliente_id é obrigatório"
-      });
+        const { cliente_id } = req.query;
+
+        if (!cliente_id) {
+            return res.status(400).json({
+                erro: "cliente_id é obrigatório"
+            });
+        }
+
+        const propriedades = await db
+            .collection("propriedades")
+            .aggregate([
+
+                {
+                    $match: {
+                        cliente_id: String(cliente_id)
+                    }
+                },
+
+                {
+                    $sort: {
+                        cib: 1,
+                        referencia: 1
+                    }
+                },
+
+                {
+                    $project: {
+                        _id: 1,
+                        proprietario_id: 1,
+                        tipo: 1,
+                        fase: 1,
+                        razao: 1,
+                        status: 1,
+                        comissao: 1,
+                        percentual: 1,
+                        vendidos: 1,
+                        tokenqtd: 1,
+                        tokenresto: 1,
+                        tokenrealcor: 1,
+                        logradouro: 1,
+                        numero: 1,
+                        complemento: 1,
+                        bairro: 1,
+                        municipio: 1,
+                        uf: 1,
+                        referencia: 1,
+                        cib: 1,
+                        cnm: 1,
+                        cep: 1,
+                        blq: 1,
+                        unidade: 1
+                    }
+                },
+
+                {
+                    $group: {
+                        _id: "$cib",
+                        propriedades: { $push: "$$ROOT" }
+                    }
+                },
+
+                {
+                    $sort: {
+                        _id: 1
+                    }
+                }
+
+            ])
+            .toArray();
+
+        return res.json(propriedades);
+
+    } catch (err) {
+
+        console.error("Erro propriedades-tabela-por-cliente:", err);
+
+        return res.status(500).json({
+            erro: "Erro ao buscar propriedades por cliente."
+        });
     }
-
-    const propriedades = await db
-      .collection("propriedades")
-      .find({ cliente_id })
-      .project({
-        _id: 1,
-        proprietario_id: 1,
-        tipo: 1,
-	fase: 1,
-        razao: 1,
-        status: 1,
-	comissao: 1,
-	percentual: 1,
-        vendidos: 1,
-        tokenqtd: 1,
-        tokenresto: 1,
-        tokenrealcor: 1,
-        logradouro: 1,
-        numero: 1,
-        complemento: 1,
-        bairro: 1,
-        municipio: 1,
-        uf: 1,
-	referencia: 1,
-	cib: 1,
-	cnm: 1,
-	cep: 1,
-	blq: 1,
-	unidade: 1
-      })
-      .sort({ referencia: 1 })
-      .toArray();
-
-    res.json(propriedades);
-
-  } catch (err) {
-    console.error("Erro propriedades-tabela-por-cliente:", err);
-    res.status(500).json([]);
-  }
 });
 
 // 3️⃣ LISTAR TODAS AS PROPRIEDADES POR MUNICÍPIO
