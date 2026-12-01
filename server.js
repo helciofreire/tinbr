@@ -4070,164 +4070,326 @@ app.get("/propriedades/municipios", async (req, res) => {
   }
 });
 
-// ================= PROPRIEDADES POR FASE + NÍVEL (LISTAGEM) =================
+// ================= PROPRIEDADES POR FASE + NÍVEL (AGRUPADAS POR CIB) =================
+
 app.get("/propriedades-por-fase", async (req, res) => {
-  try {
-    const { cliente_id, fase, nivel } = req.query;
 
-    // 🔴 Validações
-    if (!cliente_id || !fase || nivel === undefined) {
-      return res.status(400).json({
-        erro: "cliente_id, fase e nivel são obrigatórios"
-      });
+    try {
+
+        const { cliente_id, fase, nivel } = req.query;
+
+        // =====================================================
+        // 1. VALIDAÇÕES
+        // =====================================================
+
+        if (!cliente_id || !fase || nivel === undefined) {
+
+            return res.status(400).json({
+                erro: "cliente_id, fase e nivel são obrigatórios"
+            });
+
+        }
+
+        const nivelNum = Number(nivel);
+
+        if (Number.isNaN(nivelNum)) {
+
+            return res.status(400).json({
+                erro: "nivel deve ser numérico"
+            });
+
+        }
+
+
+        // =====================================================
+        // 2. FILTRO BASE
+        // =====================================================
+
+        const filtro = {
+            cliente_id: String(cliente_id),
+            fase: String(fase)
+        };
+
+
+        // =====================================================
+        // 3. REGRA DE PRIVILÉGIO
+        // NÍVEL >= 3 → SOMENTE ATIVOS
+        // =====================================================
+
+        if (nivelNum >= 3) {
+
+            filtro.status = "ativo";
+
+        }
+
+
+        // =====================================================
+        // 4. CONSULTA AGRUPADA POR CIB
+        // =====================================================
+
+        const propriedades = await db
+            .collection("propriedades")
+            .aggregate([
+
+                // FILTRO
+                {
+                    $match: filtro
+                },
+
+                // ORDENA CIB E REFERÊNCIA
+                {
+                    $sort: {
+                        cib: 1,
+                        referencia: 1
+                    }
+                },
+
+                // CAMPOS DEVOLVIDOS
+                {
+                    $project: {
+
+                        _id: 1,
+                        cliente_id: 1,
+                        proprietario_id: 1,
+
+                        // DADOS PRINCIPAIS
+                        tipo: 1,
+                        fase: 1,
+                        categoria: 1,
+                        referencia: 1,
+                        status: 1,
+                        comissao: 1,
+                        percentual: 1,
+                        vendidos: 1,
+
+                        // TOKENS
+                        tokenqtd: 1,
+                        tokenresto: 1,
+                        tokenrealcor: 1,
+
+                        // CIB E DADOS DA MATRÍCULA
+                        cib: 1,
+                        cnm: 1,
+                        cep: 1,
+                        blq: 1,
+                        unidade: 1,
+                        pavimento: 1,
+
+                        // ENDEREÇO
+                        logradouro: 1,
+                        numero: 1,
+                        complemento: 1,
+                        bairro: 1,
+                        municipio: 1,
+                        uf: 1,
+                        ibge: 1
+
+                    }
+                },
+
+                // AGRUPAMENTO POR CIB
+                {
+                    $group: {
+
+                        _id: "$cib",
+
+                        propriedades: {
+                            $push: "$$ROOT"
+                        }
+
+                    }
+                },
+
+                // ORDENA OS GRUPOS POR CIB
+                {
+                    $sort: {
+                        _id: 1
+                    }
+                }
+
+            ])
+            .toArray();
+
+
+        // =====================================================
+        // 5. RETORNO
+        // =====================================================
+
+        return res.json(propriedades);
+
+
+    } catch (err) {
+
+        console.error("Erro propriedades-por-fase:", err);
+
+        return res.status(500).json({
+            erro: "Erro interno ao buscar propriedades por fase"
+        });
+
     }
 
-    const nivelNum = Number(nivel);
-    if (Number.isNaN(nivelNum)) {
-      return res.status(400).json({
-        erro: "nivel deve ser numérico"
-      });
-    }
-
-    // 🔎 Filtro base
-    const filtro = {
-      cliente_id: String(cliente_id),
-      fase: String(fase)
-    };
-
-    // 🔒 Regra de privilégio
-    // nível >= 3 → só ativos
-    if (nivelNum >= 3) {
-      filtro.status = "ativo";
-    }
-
-    const propriedades = await db
-      .collection("propriedades")
-      .find(filtro)
-      .project({
-        _id: 1,
-        cliente_id: 1,
-        proprietario_id: 1,
-
-        // dados principais
-        tipo: 1,
-        referencia: 1,
-        status: 1,
-        comissao: 1,
-	percentual: 1,
-        vendidos: 1,
-        // tokens
-        tokenqtd: 1,
-        tokenresto: 1,
-        tokenrealcor: 1,
-
-        // endereço
-        logradouro: 1,
-        numero: 1,
-        complemento: 1,
-        bairro: 1,
-        municipio: 1,
-        uf: 1,
-        ibge: 1
-      })
-      .sort({ referencia: 1 })
-      .toArray();
-
-    // 🟡 Nenhuma encontrada
-    if (!propriedades || propriedades.length === 0) {
-      return res.json([]);
-    }
-
-    // ✅ Lista permitida
-    return res.json(propriedades);
-
-  } catch (err) {
-    console.error("Erro propriedades-por-fase:", err);
-    return res.status(500).json({
-      erro: "Erro interno ao buscar propriedades"
-    });
-  }
 });
 
 
-// ================= PROPRIEDADES POR CATEGORIA + NÍVEL (LISTAGEM) =================
+// ================= PROPRIEDADES POR CATEGORIA + NÍVEL (AGRUPADAS POR CIB) =================
+
 app.get("/categoria-vendedor", async (req, res) => {
-  try {
-    const { cliente_id, categoria, nivel } = req.query;
 
-    // 🔴 Validações
-    if (!cliente_id || !categoria || nivel === undefined) {
-      return res.status(400).json({
-        erro: "cliente_id, categoria e nivel são obrigatórios"
-      });
+    try {
+
+        const { cliente_id, categoria, nivel } = req.query;
+
+
+        // =====================================================
+        // 1. VALIDAÇÕES
+        // =====================================================
+
+        if (!cliente_id || !categoria || nivel === undefined) {
+
+            return res.status(400).json({
+                erro: "cliente_id, categoria e nivel são obrigatórios"
+            });
+
+        }
+
+        const nivelNum = Number(nivel);
+
+        if (Number.isNaN(nivelNum)) {
+
+            return res.status(400).json({
+                erro: "nivel deve ser numérico"
+            });
+
+        }
+
+
+        // =====================================================
+        // 2. FILTRO BASE
+        // =====================================================
+
+        const filtro = {
+            cliente_id: String(cliente_id),
+            categoria: String(categoria)
+        };
+
+
+        // =====================================================
+        // 3. REGRA DE PRIVILÉGIO
+        // NÍVEL >= 3 → SOMENTE ATIVOS
+        // =====================================================
+
+        if (nivelNum >= 3) {
+
+            filtro.status = "ativo";
+
+        }
+
+
+        // =====================================================
+        // 4. CONSULTA AGRUPADA POR CIB
+        // =====================================================
+
+        const propriedades = await db
+            .collection("propriedades")
+            .aggregate([
+
+                // FILTRO
+                {
+                    $match: filtro
+                },
+
+                // ORDENA CIB E REFERÊNCIA
+                {
+                    $sort: {
+                        cib: 1,
+                        referencia: 1
+                    }
+                },
+
+                // CAMPOS DEVOLVIDOS
+                {
+                    $project: {
+
+                        _id: 1,
+                        cliente_id: 1,
+                        proprietario_id: 1,
+
+                        // DADOS PRINCIPAIS
+                        tipo: 1,
+                        fase: 1,
+                        categoria: 1,
+                        referencia: 1,
+                        status: 1,
+                        comissao: 1,
+                        percentual: 1,
+                        vendidos: 1,
+
+                        // TOKENS
+                        tokenqtd: 1,
+                        tokenresto: 1,
+                        tokenrealcor: 1,
+
+                        // CIB E DADOS DA MATRÍCULA
+                        cib: 1,
+                        cnm: 1,
+                        cep: 1,
+                        blq: 1,
+                        unidade: 1,
+                        pavimento: 1,
+
+                        // ENDEREÇO
+                        logradouro: 1,
+                        numero: 1,
+                        complemento: 1,
+                        bairro: 1,
+                        municipio: 1,
+                        uf: 1,
+                        ibge: 1
+
+                    }
+                },
+
+                // AGRUPAMENTO POR CIB
+                {
+                    $group: {
+
+                        _id: "$cib",
+
+                        propriedades: {
+                            $push: "$$ROOT"
+                        }
+
+                    }
+                },
+
+                // ORDENA OS GRUPOS POR CIB
+                {
+                    $sort: {
+                        _id: 1
+                    }
+                }
+
+            ])
+            .toArray();
+
+
+        // =====================================================
+        // 5. RETORNO
+        // =====================================================
+
+        return res.json(propriedades);
+
+
+    } catch (err) {
+
+        console.error("Erro categoria-vendedor:", err);
+
+        return res.status(500).json({
+            erro: "Erro interno ao buscar propriedades por categoria"
+        });
+
     }
 
-    const nivelNum = Number(nivel);
-    if (Number.isNaN(nivelNum)) {
-      return res.status(400).json({
-        erro: "nivel deve ser numérico"
-      });
-    }
-
-    // 🔎 Filtro base
-    const filtro = {
-      cliente_id: String(cliente_id),
-      categoria: String(categoria)
-    };
-
-    // 🔒 Regra de privilégio
-    // nível >= 3 → só ativos
-    if (nivelNum >= 3) {
-      filtro.status = "ativo";
-    }
-
-    const propriedades = await db
-      .collection("propriedades")
-      .find(filtro)
-      .project({
-        _id: 1,
-        cliente_id: 1,
-        proprietario_id: 1,
-
-        // dados principais
-        tipo: 1,
-        referencia: 1,
-        status: 1,
-	comissao: 1,
-	percentual: 1,
-        vendidos: 1,
-
-        // tokens
-        tokenqtd: 1,
-        tokenresto: 1,
-        tokenrealcor: 1,
-
-        // endereço
-        logradouro: 1,
-        numero: 1,
-        complemento: 1,
-        bairro: 1,
-        municipio: 1,
-        uf: 1,
-        ibge: 1
-      })
-      .sort({ referencia: 1 })
-      .toArray();
-
-    // 🟡 Nenhuma encontrada
-    if (!propriedades || propriedades.length === 0) {
-      return res.json([]);
-    }
-
-    // ✅ Lista permitida
-    return res.json(propriedades);
-
-  } catch (err) {
-    console.error("Erro categoria-vendedor:", err);
-    return res.status(500).json({
-      erro: "Erro interno ao buscar propriedades"
-    });
-  }
 });
 
 
