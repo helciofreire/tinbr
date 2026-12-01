@@ -4379,7 +4379,8 @@ app.get("/propriedades-tabela-por-proprietario", async (req, res) => {
                         cnm: 1,
                         cep: 1,
                         blq: 1,
-                        unidade: 1
+                        unidade: 1,
+			pavimento: 1
                     }
                 },
 
@@ -4466,7 +4467,8 @@ app.get("/propriedades-tabela-por-cliente", async (req, res) => {
                         cnm: 1,
                         cep: 1,
                         blq: 1,
-                        unidade: 1
+                        unidade: 1,
+			pavimento: 1
                     }
                 },
 
