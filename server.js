@@ -4356,7 +4356,12 @@ app.get("/propriedades-tabela-por-proprietario", async (req, res) => {
         complemento: 1,
         bairro: 1,
         municipio: 1,
-        uf: 1
+        uf: 1,
+	cib: 1,
+	cnm: 1,
+	cep: 1,
+	blq: 1,
+	unidade: 1
       })
       .sort({ razao: 1 })
       .toArray();
@@ -4402,7 +4407,12 @@ app.get("/propriedades-tabela-por-cliente", async (req, res) => {
         bairro: 1,
         municipio: 1,
         uf: 1,
-	referencia: 1
+	referencia: 1,
+	cib: 1,
+	cnm: 1,
+	cep: 1,
+	blq: 1,
+	unidade: 1
       })
       .sort({ referencia: 1 })
       .toArray();
@@ -5804,6 +5814,7 @@ app.put("/propriedades/:id", async (req, res) => {
   }
 
 });
+
 // ================= ATUALIZAR STATUS DE TODAS AS PROPRIEDADES =================
 app.put("/propriedades/status/proprietario/:idpro", async (req, res) => {
   try {
