@@ -4231,14 +4231,13 @@ app.get("/propriedades-por-fase", async (req, res) => {
 });
 
 
-// ================= PROPRIEDADES POR CATEGORIA + NÍVEL (AGRUPADAS POR CIB) =================
+// ================= PROPRIEDADES AGRUPADAS POR CATEGORIA E CIB =================
 
 app.get("/categoria-vendedor", async (req, res) => {
 
     try {
 
         const { cliente_id, categoria, nivel } = req.query;
-
 
         // =====================================================
         // 1. VALIDAÇÕES
@@ -4262,7 +4261,6 @@ app.get("/categoria-vendedor", async (req, res) => {
 
         }
 
-
         // =====================================================
         // 2. FILTRO BASE
         // =====================================================
@@ -4272,21 +4270,17 @@ app.get("/categoria-vendedor", async (req, res) => {
             categoria: String(categoria)
         };
 
-
         // =====================================================
         // 3. REGRA DE PRIVILÉGIO
         // NÍVEL >= 3 → SOMENTE ATIVOS
         // =====================================================
 
         if (nivelNum >= 3) {
-
             filtro.status = "ativo";
-
         }
 
-
         // =====================================================
-        // 4. CONSULTA AGRUPADA POR CIB
+        // 4. AGRUPAMENTO POR CATEGORIA E CIB
         // =====================================================
 
         const propriedades = await db
@@ -4298,9 +4292,10 @@ app.get("/categoria-vendedor", async (req, res) => {
                     $match: filtro
                 },
 
-                // ORDENA CIB E REFERÊNCIA
+                // ORDENA CATEGORIA, CIB E REFERÊNCIA
                 {
                     $sort: {
+                        categoria: 1,
                         cib: 1,
                         referencia: 1
                     }
@@ -4329,7 +4324,7 @@ app.get("/categoria-vendedor", async (req, res) => {
                         tokenresto: 1,
                         tokenrealcor: 1,
 
-                        // CIB E DADOS DA MATRÍCULA
+                        // CIB E MATRÍCULA
                         cib: 1,
                         cnm: 1,
                         cep: 1,
@@ -4349,11 +4344,14 @@ app.get("/categoria-vendedor", async (req, res) => {
                     }
                 },
 
-                // AGRUPAMENTO POR CIB
+                // PRIMEIRO AGRUPAMENTO: CATEGORIA + CIB
                 {
                     $group: {
 
-                        _id: "$cib",
+                        _id: {
+                            categoria: "$categoria",
+                            cib: "$cib"
+                        },
 
                         propriedades: {
                             $push: "$$ROOT"
@@ -4362,7 +4360,31 @@ app.get("/categoria-vendedor", async (req, res) => {
                     }
                 },
 
-                // ORDENA OS GRUPOS POR CIB
+                // ORDENA OS GRUPOS POR CATEGORIA E CIB
+                {
+                    $sort: {
+                        "_id.categoria": 1,
+                        "_id.cib": 1
+                    }
+                },
+
+                // SEGUNDO AGRUPAMENTO: CATEGORIA
+                {
+                    $group: {
+
+                        _id: "$_id.categoria",
+
+                        cibs: {
+                            $push: {
+                                cib: "$_id.cib",
+                                propriedades: "$propriedades"
+                            }
+                        }
+
+                    }
+                },
+
+                // ORDENA AS CATEGORIAS ALFABETICAMENTE
                 {
                     $sort: {
                         _id: 1
@@ -4372,13 +4394,11 @@ app.get("/categoria-vendedor", async (req, res) => {
             ])
             .toArray();
 
-
         // =====================================================
         // 5. RETORNO
         // =====================================================
 
         return res.json(propriedades);
-
 
     } catch (err) {
 
@@ -4391,7 +4411,6 @@ app.get("/categoria-vendedor", async (req, res) => {
     }
 
 });
-
 
 // ================= PROPRIEDADE POR REFERÊNCIA + NÍVEL =================
 app.get("/propriedades/por-referencia", async (req, res) => {
