@@ -4543,6 +4543,7 @@ app.get("/propriedades-tabela-por-proprietario", async (req, res) => {
                         tipo: 1,
                         fase: 1,
                         referencia: 1,
+			categoria: 1,
                         status: 1,
                         comissao: 1,
                         percentual: 1,
@@ -7424,6 +7425,146 @@ app.post("/users/login", async (req, res) => {
       mensagem: erro.message || "Erro interno no servidor."
     });
   }
+});
+
+// =====================================================
+// CONSULTAR CLIENTES VINCULADOS AO E-MAIL
+// =====================================================
+
+app.post("/users/login/clientes", async (req, res) => {
+
+    try {
+
+        const db = req.app.locals.db;
+
+        const { email } = req.body;
+
+        console.log("🔎 CONSULTA CLIENTES LOGIN:", email);
+
+        // =========================================
+        // 1. VALIDAR E-MAIL
+        // =========================================
+
+        if (!email || !email.trim()) {
+
+            return res.status(400).json({
+                ok: false,
+                clientes: [],
+                mensagem: "Informe um e-mail."
+            });
+
+        }
+
+        const emailFormatado = email.trim().toLowerCase();
+
+        // =========================================
+        // 2. BUSCAR USUÁRIOS PELO E-MAIL
+        // =========================================
+
+        const usuarios = await db.collection("users")
+            .find(
+                {
+                    email: emailFormatado
+                },
+                {
+                    projection: {
+                        _id: 1,
+                        cliente_id: 1
+                    }
+                }
+            )
+            .toArray();
+
+        console.log("👤 USUÁRIOS ENCONTRADOS:", usuarios.length);
+
+        if (!usuarios.length) {
+
+            return res.json({
+                ok: false,
+                clientes: [],
+                mensagem: "E-mail não encontrado."
+            });
+
+        }
+
+        // =========================================
+        // 3. IDENTIFICAR CLIENTES DISTINTOS
+        // =========================================
+
+        const clienteIds = [
+            ...new Set(
+                usuarios
+                    .map(usuario => usuario.cliente_id)
+                    .filter(Boolean)
+            )
+        ];
+
+        console.log("🏢 CLIENTES ENCONTRADOS:", clienteIds);
+
+        // =========================================
+        // 4. BUSCAR RAZÃO SOCIAL
+        // =========================================
+
+        const clientes = await db.collection("clientes")
+            .find(
+                {
+                    _id: {
+                        $in: clienteIds
+                    }
+                },
+                {
+                    projection: {
+                        _id: 1,
+                        razao: 1
+                    }
+                }
+            )
+            .toArray();
+
+        // =========================================
+        // 5. FORMATAR RETORNO
+        // =========================================
+
+        const resultado = clientes.map(cliente => ({
+
+            cliente_id: cliente._id,
+
+            razao: cliente.razao || "Cliente sem razão social"
+
+        }));
+
+        console.log("📥 RESULTADO LOGIN:", resultado);
+
+        // =========================================
+        // 6. RETORNAR
+        // =========================================
+
+        return res.json({
+
+            ok: true,
+
+            clientes: resultado,
+
+            mensagem: "Consulta realizada com sucesso."
+
+        });
+
+    } catch (erro) {
+
+        console.error("❌ ERRO CONSULTA CLIENTES LOGIN:", erro);
+
+        return res.status(500).json({
+
+            ok: false,
+
+            clientes: [],
+
+            mensagem: "Erro ao consultar clientes."
+
+        });
+
+    }
+
 });
 
 //=========================HEALTH============================
