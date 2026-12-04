@@ -7469,7 +7469,8 @@ app.post("/users/login/clientes", async (req, res) => {
                 {
                     projection: {
                         _id: 1,
-                        cliente_id: 1
+                        cliente_id: 1,
+                        nivel: 1
                     }
                 }
             )
@@ -7502,7 +7503,7 @@ app.post("/users/login/clientes", async (req, res) => {
         console.log("🏢 CLIENTES ENCONTRADOS:", clienteIds);
 
         // =========================================
-        // 4. BUSCAR RAZÃO SOCIAL
+        // 4. BUSCAR RAZÃO SOCIAL DOS CLIENTES
         // =========================================
 
         const clientes = await db.collection("clientes")
@@ -7525,13 +7526,23 @@ app.post("/users/login/clientes", async (req, res) => {
         // 5. FORMATAR RETORNO
         // =========================================
 
-        const resultado = clientes.map(cliente => ({
+        const resultado = clientes.map(cliente => {
 
-            cliente_id: cliente._id,
+            const usuario = usuarios.find(
+                u => u.cliente_id === cliente._id
+            );
 
-            razao: cliente.razao || "Cliente sem razão social"
+            return {
 
-        }));
+                cliente_id: cliente._id,
+
+                razao: cliente.razao || "Cliente sem razão social",
+
+                nivel: usuario?.nivel ?? null
+
+            };
+
+        });
 
         console.log("📥 RESULTADO LOGIN:", resultado);
 
