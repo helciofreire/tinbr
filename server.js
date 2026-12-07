@@ -7322,110 +7322,175 @@ app.delete("/mercado/:id", async (req, res) => {
   }
 });
 
+
 // ======================= LOGIN =======================
 app.post("/users/login", async (req, res) => {
-  try {
-    const db = req.app.locals.db;
 
-    const { email, cpf, senha } = req.body;
+    try {
 
-    console.log("🔐 Tentativa de login:", {
-      email: email?.substring(0, 10) + "...",
-      cpf: cpf?.substring(0, 3) + "...",
-      temSenha: !!senha
-    });
+        const db = req.app.locals.db;
 
-    /* ================= VALIDAR INPUT ================= */
-    if ((!email && !cpf) || !senha) {
-      return res.status(400).json({
-        ok: false,
-        mensagem: "Login e senha são obrigatórios."
-      });
-    }
+        const { email, cpf, senha, cliente_id } = req.body;
 
-    /* ================= BUSCAR USUÁRIO ================= */
-    let usuario;
+        const emailFormatado = String(email || "")
+            .trim()
+            .toLowerCase();
 
-    if (email) {
-      usuario = await db.collection("users").findOne({
-        email: email.trim().toLowerCase()
-      });
-    } else {
-      const cpfLimpo = cpf.replace(/\D/g, "");
+        const cpfLimpo = String(cpf || "")
+            .replace(/\D/g, "");
 
-      usuario = await db.collection("users").findOne({
-        documento: cpfLimpo
-      });
-    }
+        const clienteIdFormatado = String(cliente_id || "").trim();
 
-    if (!usuario) {
-      console.log("❌ Usuário não encontrado");
+        console.log("🔐 TENTATIVA DE LOGIN:", {
+            email: emailFormatado,
+            cpf: cpfLimpo ? cpfLimpo.substring(0, 3) + "..." : "",
+            cliente_id: clienteIdFormatado,
+            temSenha: !!senha
+        });
 
-      return res.json({
-        ok: false,
-        mensagem: "Usuário não encontrado."
-      });
-    }
+        // =========================================
+        // 1. VALIDAR INPUT
+        // =========================================
 
-    /* ================= VALIDAR SENHA ================= */
-    const senhaValida = await bcrypt.compare(
-      senha,
-      usuario.senha
-    );
+        if ((!emailFormatado && !cpfLimpo) || !senha) {
 
-    if (!senhaValida) {
-      console.log("❌ Senha incorreta");
-
-      return res.json({
-        ok: false,
-        mensagem: "Senha incorreta."
-      });
-    }
-
-    /* ================= BUSCAR CLIENTE RELACIONADO ================= */
-    let walletCliente = null;
-
-    if (usuario.cliente_id) {
-      const cliente = await db.collection("clientes").findOne(
-        { _id: usuario.cliente_id },
-        {
-          projection: {
-            walletId: 1
-          }
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Login e senha são obrigatórios."
+            });
         }
-      );
 
-      walletCliente = cliente?.walletId || null;
+        if (emailFormatado && !clienteIdFormatado) {
+
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Selecione o cliente para acessar."
+            });
+        }
+
+        // =========================================
+        // 2. BUSCAR USUÁRIO
+        // =========================================
+
+        let filtro = {};
+
+        if (emailFormatado) {
+
+            filtro = {
+                email: emailFormatado,
+                cliente_id: clienteIdFormatado
+            };
+
+        } else {
+
+            filtro = {
+                documento: cpfLimpo
+            };
+
+            if (clienteIdFormatado) {
+                filtro.cliente_id = clienteIdFormatado;
+            }
+        }
+
+        console.log("🔎 FILTRO LOGIN:", filtro);
+
+        const usuario = await db.collection("users").findOne(filtro);
+
+        if (!usuario) {
+
+            console.log("❌ USUÁRIO NÃO ENCONTRADO NO CLIENTE");
+
+            return res.json({
+                ok: false,
+                mensagem: "Usuário não encontrado neste cliente."
+            });
+        }
+
+        // =========================================
+        // 3. VALIDAR SENHA
+        // =========================================
+
+        const senhaValida = await bcrypt.compare(
+            String(senha),
+            usuario.senha
+        );
+
+        if (!senhaValida) {
+
+            console.log("❌ SENHA INCORRETA");
+
+            return res.json({
+                ok: false,
+                mensagem: "Senha incorreta."
+            });
+        }
+
+        // =========================================
+        // 4. BUSCAR CLIENTE RELACIONADO
+        // =========================================
+
+        let walletCliente = null;
+
+        if (usuario.cliente_id) {
+
+            const cliente = await db.collection("clientes").findOne(
+                {
+                    _id: usuario.cliente_id
+                },
+                {
+                    projection: {
+                        walletId: 1
+                    }
+                }
+            );
+
+            walletCliente = cliente?.walletId || null;
+        }
+
+        // =========================================
+        // 5. SUCESSO
+        // =========================================
+
+        console.log("✅ LOGIN BEM-SUCEDIDO:", {
+            usuario: usuario._id,
+            cliente_id: usuario.cliente_id,
+            nivel: usuario.nivel
+        });
+
+        return res.json({
+
+            ok: true,
+
+            usuario: usuario._id,
+            documento: usuario.documento,
+            nome: usuario.nome,
+            nivel: usuario.nivel,
+
+            cliente_id: usuario.cliente_id,
+
+            proprietario: usuario.proprietario,
+            comprador: usuario.comprador,
+
+            wallet_use: usuario.walletId || null,
+            wallet_cli: walletCliente,
+
+            mensagem: "Login realizado com sucesso."
+
+        });
+
+    } catch (erro) {
+
+        console.error("❌ ERRO LOGIN:", erro);
+
+        return res.status(500).json({
+
+            ok: false,
+            mensagem: erro.message || "Erro interno no servidor."
+
+        });
     }
-
-    /* ================= SUCESSO ================= */
-    console.log("✅ Login bem-sucedido:", usuario.nome);
-
-    return res.json({
-      ok: true,
-
-      usuario: usuario._id,
-      documento: usuario.documento,
-      nome: usuario.nome,
-      nivel: usuario.nivel,
-      cliente_id: usuario.cliente_id,
-      proprietario: usuario.proprietario,
-      comprador: usuario.comprador,	
-      wallet_use: usuario.walletId || null,
-      wallet_cli: walletCliente,
-
-      mensagem: "Login realizado com sucesso."
-    });
-
-  } catch (erro) {
-    console.error("❌ ERRO LOGIN:", erro);
-
-    return res.status(500).json({
-      ok: false,
-      mensagem: erro.message || "Erro interno no servidor."
-    });
-  }
 });
+
 
 // =====================================================
 // CONSULTAR CLIENTES VINCULADOS AO E-MAIL
