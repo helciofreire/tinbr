@@ -6,48 +6,190 @@ import express from "express";
 import cors from "cors";
 import { MongoClient } from "mongodb";
 import { iniciarCronJobs } from "./cron-jobs.js";
-import { atualizarStatusVenda } from "./services/vendas-service.js"
+import { atualizarStatusVenda } from "./services/vendas-service.js";
 import bcrypt from "bcryptjs";
 
+import {
+    createHmac,
+    randomBytes,
+    timingSafeEqual
+} from "node:crypto";
+
 const app = express();
+
 app.use(cors());
 app.use(express.json());
 
 const client = new MongoClient(process.env.MONGO_URL);
+
 let db;
 let cronIniciado = false;
 
+
+// =====================================================
+// CONECTAR AO MONGODB
+// =====================================================
+
 async function conectarBanco() {
-  await client.connect();
 
-  db = client.db(process.env.MONGO_DB);
+    await client.connect();
 
-  app.locals.db = db;
-  app.locals.client = client;
+    db = client.db(process.env.MONGO_DB);
 
-  console.log("✅ MongoDB conectado");
+    app.locals.db = db;
+    app.locals.client = client;
 
-  if (!cronIniciado) {
-    iniciarCronJobs(db, client);
-    cronIniciado = true;
-  }
+    // =============================================
+    // COLEÇÃO DE RECUPERAÇÃO DE SENHAS
+    // =============================================
+
+    const recuperacaoCollection = db.collection(
+        "recuperacao_senhas"
+    );
+
+    // =============================================
+    // 1. ÍNDICE ÚNICO: EMAIL + CLIENTE
+    // =============================================
+
+    const indices = await recuperacaoCollection.indexes();
+
+    const indiceExistente = indices.find(
+        index => index.name === "recuperacao_email_cliente"
+    );
+
+    // Remove o índice antigo se não for único
+    if (indiceExistente && indiceExistente.unique !== true) {
+
+        await recuperacaoCollection.dropIndex(
+            "recuperacao_email_cliente"
+        );
+    }
+
+    // Cria o índice único
+    await recuperacaoCollection.createIndex(
+        {
+            email: 1,
+            cliente_id: 1
+        },
+        {
+            unique: true,
+            name: "recuperacao_email_cliente"
+        }
+    );
+
+    // =============================================
+    // 2. ÍNDICE DE EXPIRAÇÃO AUTOMÁTICA
+    // =============================================
+
+    const indiceTTL = indices.find(
+        index => index.name === "recuperacao_expiracao_ttl"
+    );
+
+    // Remove o índice antigo baseado em expiracao
+    if (indiceTTL) {
+
+        await recuperacaoCollection.dropIndex(
+            "recuperacao_expiracao_ttl"
+        );
+    }
+
+    // Cria o índice baseado em limpezaEm
+    await recuperacaoCollection.createIndex(
+        {
+            limpezaEm: 1
+        },
+        {
+            expireAfterSeconds: 0,
+            name: "recuperacao_expiracao_ttl"
+        }
+    );
+
+    console.log("✅ Coleção recuperacao_senhas preparada.");
+    console.log("✅ MongoDB conectado");
+
+    // =============================================
+    // 3. INICIAR CRON
+    // =============================================
+
+    if (!cronIniciado) {
+
+        iniciarCronJobs(db, client);
+
+        cronIniciado = true;
+    }
 }
+
+
+// =====================================================
+// AUTENTICAÇÃO DAS ROTAS DE RECUPERAÇÃO
+// =====================================================
+
+function validarSecretRecuperacao(req) {
+
+    const segredoServidor = process.env.RECUPERACAO_API_SECRET;
+
+    const segredoRecebido = String(
+        req.headers["x-recuperacao-secret"] || ""
+    );
+
+    if (!segredoServidor || !segredoRecebido) {
+        return false;
+    }
+
+    const esperado = Buffer.from(segredoServidor);
+    const recebido = Buffer.from(segredoRecebido);
+
+    if (esperado.length !== recebido.length) {
+        return false;
+    }
+
+    return timingSafeEqual(esperado, recebido);
+}
+
+
+// =====================================================
+// GERAR HASH HMAC
+// =====================================================
+
+function gerarHashRecuperacao(valor) {
+
+    const segredo = process.env.RECUPERACAO_SECRET;
+
+    if (!segredo) {
+        throw new Error(
+            "RECUPERACAO_SECRET não configurado."
+        );
+    }
+
+    return createHmac("sha256", segredo)
+        .update(String(valor))
+        .digest("hex");
+}
+
+
+// =====================================================
+// INICIAR SERVIDOR
+// =====================================================
 
 async function startServer() {
-  try {
-    await conectarBanco();
 
-    app.listen(process.env.PORT || 3000, () => {
-      console.log("🚀 Servidor rodando");
-    });
+    try {
 
-  } catch (erro) {
-    console.error("❌ Erro fatal:", erro);
-    process.exit(1);
-  }
+        await conectarBanco();
+
+        app.listen(process.env.PORT || 3000, () => {
+
+            console.log("🚀 Servidor rodando");
+
+        });
+
+    } catch (erro) {
+
+        console.error("❌ Erro fatal:", erro);
+
+        process.exit(1);
+    }
 }
-
-startServer();
 
 // ----------------------------------------
 // Funções auxiliares
@@ -75,6 +217,386 @@ const ACAO_HISTORICO_PROPRIEDADE = {
   ALTERACAO_DADOS: "alteracao_dados"
 
 };
+
+// =====================================================
+// INICIAR RECUPERAÇÃO DE SENHA
+// POST /recuperacao/iniciar
+// =====================================================
+
+app.post("/recuperacao/iniciar", async (req, res) => {
+
+    try {
+
+        // ---------------------------------------------
+        // 1. AUTENTICAÇÃO WIX -> RENDER
+        // ---------------------------------------------
+
+        if (!validarSecretRecuperacao(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        // ---------------------------------------------
+        // 2. DADOS RECEBIDOS
+        // ---------------------------------------------
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        const cliente_id = String(req.body.cliente_id || "")
+            .trim();
+
+        const codigo = String(req.body.codigo || "")
+            .trim()
+            .toUpperCase();
+
+        if (!email || !cliente_id || !codigo) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Dados obrigatórios não informados."
+            });
+        }
+
+        if (!/^[A-Z0-9]{6,12}$/.test(codigo)) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido."
+            });
+        }
+
+        // ---------------------------------------------
+        // 3. CONFIRMAR USUÁRIO
+        // ---------------------------------------------
+
+        const usuario = await db.collection("users").findOne({
+            email,
+            cliente_id
+        });
+
+        if (!usuario) {
+            return res.status(404).json({
+                ok: false,
+                mensagem: "Usuário não encontrado."
+            });
+        }
+
+        // ---------------------------------------------
+        // 4. GERAR HASH DO CÓDIGO
+        // ---------------------------------------------
+
+        const codigoHash = gerarHashRecuperacao(codigo);
+
+        const agora = new Date();
+
+        const expiracao = new Date(
+            agora.getTime() + 10 * 60 * 1000
+        );
+
+        const limiteReenvio = new Date(
+            agora.getTime() - 60 * 1000
+        );
+
+        const colecao = db.collection("recuperacao_senhas");
+
+        // ---------------------------------------------
+        // 5. VERIFICAR RECUPERAÇÃO ANTERIOR
+        // ---------------------------------------------
+
+        const anterior = await colecao.findOne({
+            email,
+            cliente_id
+        });
+
+        const dadosRecuperacao = {
+            email,
+            cliente_id,
+            codigoHash,
+            expiracao,
+            tentativas: 0,
+            validado: false,
+            tokenRedefinicaoHash: null,
+            tokenExpiracao: null,
+            utilizado: false,
+            criadoEm: agora
+        };
+
+        // ---------------------------------------------
+        // 6. ATUALIZAR OU CRIAR REGISTRO
+        // ---------------------------------------------
+
+        if (anterior) {
+
+            // Impede novo envio antes de 60 segundos
+            if (
+                anterior.criadoEm &&
+                new Date(anterior.criadoEm) > limiteReenvio
+            ) {
+                return res.status(429).json({
+                    ok: false,
+                    mensagem: "Aguarde antes de solicitar outro código."
+                });
+            }
+
+            const resultado = await colecao.updateOne(
+                {
+                    _id: anterior._id,
+                    criadoEm: anterior.criadoEm
+                },
+                {
+                    $set: dadosRecuperacao
+                }
+            );
+
+            if (resultado.modifiedCount !== 1) {
+                return res.status(429).json({
+                    ok: false,
+                    mensagem: "Não foi possível iniciar a recuperação. Tente novamente."
+                });
+            }
+
+        } else {
+
+            await colecao.insertOne(dadosRecuperacao);
+        }
+
+        // ---------------------------------------------
+        // 7. SUCESSO
+        // ---------------------------------------------
+
+        return res.status(200).json({
+            ok: true,
+            mensagem: "Código de recuperação registrado."
+        });
+
+    } catch (erro) {
+
+        if (erro.code === 11000) {
+            return res.status(429).json({
+                ok: false,
+                mensagem: "Já existe uma solicitação de recuperação. Aguarde antes de tentar novamente."
+            });
+        }
+
+        console.error(
+            "❌ ERRO /recuperacao/iniciar:",
+            erro.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao iniciar recuperação de senha."
+        });
+    }
+});
+
+// =====================================================
+// VALIDAR CÓDIGO DE RECUPERAÇÃO
+// POST /recuperacao/validar
+// =====================================================
+
+app.post("/recuperacao/validar", async (req, res) => {
+
+    try {
+
+        // ---------------------------------------------
+        // 1. AUTENTICAÇÃO WIX -> RENDER
+        // ---------------------------------------------
+
+        if (!validarSecretRecuperacao(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        // ---------------------------------------------
+        // 2. DADOS RECEBIDOS
+        // ---------------------------------------------
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        const cliente_id = String(req.body.cliente_id || "")
+            .trim();
+
+        const codigo = String(req.body.codigo || "")
+            .trim()
+            .toUpperCase();
+
+        if (!email || !cliente_id || !codigo) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe o e-mail, cliente e código."
+            });
+        }
+
+        if (!/^[A-Z0-9]{6,12}$/.test(codigo)) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido."
+            });
+        }
+
+        // ---------------------------------------------
+        // 3. LOCALIZAR SOLICITAÇÃO
+        // ---------------------------------------------
+
+        const colecao = db.collection("recuperacao_senhas");
+
+        const agora = new Date();
+
+        const registro = await colecao.findOne({
+            email,
+            cliente_id
+        });
+
+        if (!registro) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido ou expirado."
+            });
+        }
+
+        // ---------------------------------------------
+        // 4. VERIFICAR VALIDADE E TENTATIVAS
+        // ---------------------------------------------
+
+        if (
+            registro.validado === true ||
+            registro.utilizado === true ||
+            !registro.expiracao ||
+            new Date(registro.expiracao) <= agora
+        ) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido ou expirado."
+            });
+        }
+
+        if ((registro.tentativas || 0) >= 5) {
+            return res.status(429).json({
+                ok: false,
+                mensagem: "Limite de tentativas atingido. Solicite um novo código."
+            });
+        }
+
+        // ---------------------------------------------
+        // 5. COMPARAR HASH DO CÓDIGO
+        // ---------------------------------------------
+
+        const codigoHashRecebido = gerarHashRecuperacao(codigo);
+
+        const hashArmazenado = Buffer.from(
+            registro.codigoHash || "",
+            "hex"
+        );
+
+        const hashRecebido = Buffer.from(
+            codigoHashRecebido,
+            "hex"
+        );
+
+        const codigoCorreto =
+            hashArmazenado.length === hashRecebido.length &&
+            timingSafeEqual(hashArmazenado, hashRecebido);
+
+        // ---------------------------------------------
+        // 6. CÓDIGO INCORRETO
+        // ---------------------------------------------
+
+        if (!codigoCorreto) {
+
+            await colecao.updateOne(
+                {
+                    _id: registro._id,
+                    validado: false,
+                    tentativas: { $lt: 5 }
+                },
+                {
+                    $inc: {
+                        tentativas: 1
+                    }
+                }
+            );
+
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código incorreto."
+            });
+        }
+
+        // ---------------------------------------------
+        // 7. GERAR TOKEN TEMPORÁRIO
+        // ---------------------------------------------
+
+        const tokenRedefinicao = randomBytes(32).toString("hex");
+
+        const tokenRedefinicaoHash = gerarHashRecuperacao(
+            tokenRedefinicao
+        );
+
+        const tokenExpiracao = new Date(
+            agora.getTime() + 10 * 60 * 1000
+        );
+
+        // ---------------------------------------------
+        // 8. MARCAR CÓDIGO COMO VALIDADO
+        // ---------------------------------------------
+
+        const resultado = await colecao.updateOne(
+            {
+                _id: registro._id,
+                codigoHash: codigoHashRecebido,
+                validado: false,
+                utilizado: false,
+                expiracao: { $gt: agora },
+                tentativas: { $lt: 5 }
+            },
+            {
+                $set: {
+                    validado: true,
+                    tokenRedefinicaoHash,
+                    tokenExpiracao,
+                    validadoEm: agora
+                }
+            }
+        );
+
+        if (resultado.modifiedCount !== 1) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido ou expirado."
+            });
+        }
+
+        // ---------------------------------------------
+        // 9. DEVOLVER TOKEN AO BACKEND WIX
+        // ---------------------------------------------
+
+        return res.status(200).json({
+            ok: true,
+            mensagem: "Código validado com sucesso.",
+            tokenRedefinicao
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /recuperacao/validar:",
+            erro.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao validar código."
+        });
+    }
+});
+
 
 // ======================= COTAÇÕES =======================
 
@@ -1978,63 +2500,96 @@ app.get("/users/:id", async (req, res) => {
 
 app.post("/recuperacao/redefinir-senha", async (req, res) => {
     try {
-        console.log("🔍 DADOS RECEBIDOS PARA REDEFINIR SENHA:", {
-            email: req.body.email,
-            cliente_id: req.body.cliente_id
-        });
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
 
-        const email = String(req.body.email || "").trim().toLowerCase();
         const cliente_id = String(req.body.cliente_id || "").trim();
-        const novaSenha = req.body.novaSenha;
+        const novaSenha = String(req.body.novaSenha || "");
+        const token = String(req.body.token || "").trim();
 
-        if (!email || !cliente_id || !novaSenha) {
+        if (!email || !cliente_id || !novaSenha || !token) {
             return res.status(400).json({
                 sucesso: false,
-                mensagem: "E-mail, cliente_id e nova senha são obrigatórios."
+                mensagem: "Dados obrigatórios não informados."
             });
         }
 
-        const filtro = {
-            email,
-            cliente_id
-        };
+        if (!process.env.RECUPERACAO_SECRET) {
+            throw new Error("RECUPERACAO_SECRET não configurada.");
+        }
 
-        const usuario = await db.collection("users").findOne(filtro);
+        // =========================================
+        // 1. CALCULA O HASH DO TOKEN
+        // =========================================
 
-        if (!usuario) {
-            return res.status(404).json({
+        const tokenHash = createHmac(
+            "sha256",
+            process.env.RECUPERACAO_SECRET
+        )
+        .update(token)
+        .digest("hex");
+
+        // =========================================
+        // 2. CONFERE E CONSOME A AUTORIZAÇÃO
+        // =========================================
+
+        const agora = new Date();
+
+        const autorizacao = await db
+            .collection("recuperacao_senhas")
+            .updateOne(
+                {
+                    email,
+                    cliente_id,
+                    tokenRedefinicaoHash: tokenHash,
+                    tokenExpiracao: { $gt: agora },
+                    utilizado: { $ne: true }
+                },
+                {
+                    $set: {
+                        utilizado: true,
+                        utilizadoEm: agora
+                    }
+                }
+            );
+
+        if (autorizacao.modifiedCount !== 1) {
+            return res.status(403).json({
                 sucesso: false,
-                mensagem: "Usuário não encontrado neste cliente."
+                mensagem: "Autorização inválida ou expirada. Solicite um novo código."
             });
         }
+
+        // =========================================
+        // 3. ATUALIZA SOMENTE O USUÁRIO DO CLIENTE
+        // =========================================
 
         const resultado = await db.collection("users").updateOne(
             {
-                _id: usuario._id,
                 email,
                 cliente_id
             },
             {
                 $set: {
                     senha: novaSenha,
-                    atualizadoEm: new Date().toISOString()
+                    atualizadoEm: agora.toISOString()
                 }
             }
         );
 
-        if (resultado.modifiedCount !== 1) {
-            return res.status(400).json({
+        if (resultado.matchedCount !== 1) {
+            return res.status(404).json({
                 sucesso: false,
-                mensagem: "Não foi possível atualizar a senha."
+                mensagem: "Usuário não encontrado neste cliente."
             });
         }
 
         console.log("✅ SENHA ATUALIZADA:", {
-            usuario_id: usuario._id,
-            cliente_id: usuario.cliente_id
+            cliente_id
         });
 
-        res.json({
+        return res.json({
             sucesso: true,
             mensagem: "Senha redefinida com sucesso!"
         });
@@ -2042,7 +2597,7 @@ app.post("/recuperacao/redefinir-senha", async (req, res) => {
     } catch (err) {
         console.error("❌ ERRO AO REDEFINIR SENHA:", err);
 
-        res.status(500).json({
+        return res.status(500).json({
             sucesso: false,
             mensagem: "Erro interno ao redefinir senha."
         });
