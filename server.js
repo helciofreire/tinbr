@@ -8077,25 +8077,33 @@ app.post("/users/login/clientes", async (req, res) => {
 
         const db = req.app.locals.db;
 
-        const { email } = req.body;
-
-        console.log("🔎 CONSULTA CLIENTES LOGIN:", email);
+        console.log("======================================");
+        console.log("🔎 CONSULTA CLIENTES LOGIN");
+        console.log("======================================");
 
         // =========================================
-        // 1. VALIDAR E-MAIL
+        // 1. VERIFICAR CONEXÃO COM BANCO
         // =========================================
 
-        if (!email || !email.trim()) {
+        if (!db) {
+            throw new Error("Banco de dados não encontrado em req.app.locals.db");
+        }
+
+        const emailFormatado = String(req.body?.email || "")
+            .trim()
+            .toLowerCase();
+
+        console.log("📧 E-MAIL:", emailFormatado);
+
+        if (!emailFormatado || !emailFormatado.includes("@")) {
 
             return res.status(400).json({
                 ok: false,
                 clientes: [],
-                mensagem: "Informe um e-mail."
+                mensagem: "Informe um e-mail válido."
             });
 
         }
-
-        const emailFormatado = email.trim().toLowerCase();
 
         // =========================================
         // 2. BUSCAR USUÁRIOS PELO E-MAIL
@@ -8118,6 +8126,15 @@ app.post("/users/login/clientes", async (req, res) => {
 
         console.log("👤 USUÁRIOS ENCONTRADOS:", usuarios.length);
 
+        console.log(
+            "📋 USUÁRIOS:",
+            usuarios.map(u => ({
+                usuario_id: u._id,
+                cliente_id: u.cliente_id,
+                nivel: u.nivel
+            }))
+        );
+
         if (!usuarios.length) {
 
             return res.json({
@@ -8135,18 +8152,28 @@ app.post("/users/login/clientes", async (req, res) => {
         const clienteIds = [
             ...new Set(
                 usuarios
-                    .map(usuario => usuario.cliente_id)
+                    .map(usuario => String(usuario.cliente_id || "").trim())
                     .filter(Boolean)
             )
         ];
 
         console.log("🏢 CLIENTES ENCONTRADOS:", clienteIds);
 
+        if (!clienteIds.length) {
+
+            return res.json({
+                ok: false,
+                clientes: [],
+                mensagem: "Nenhum cliente vinculado a este usuário."
+            });
+
+        }
+
         // =========================================
-        // 4. BUSCAR RAZÃO SOCIAL DOS CLIENTES
+        // 4. BUSCAR CLIENTES
         // =========================================
 
-        const clientes = await db.collection("clientes")
+        const documentosClientes = await db.collection("clientes")
             .find(
                 {
                     _id: {
@@ -8162,24 +8189,27 @@ app.post("/users/login/clientes", async (req, res) => {
             )
             .toArray();
 
+        console.log(
+            "🏢 DOCUMENTOS CLIENTES ENCONTRADOS:",
+            documentosClientes.length
+        );
+
         // =========================================
-        // 5. FORMATAR RETORNO
+        // 5. ASSOCIAR USUÁRIO A CADA CLIENTE
         // =========================================
 
-        const resultado = clientes.map(cliente => {
+        const resultado = documentosClientes.map(cliente => {
+
+            const clienteId = String(cliente._id);
 
             const usuario = usuarios.find(
-                u => u.cliente_id === cliente._id
+                u => String(u.cliente_id) === clienteId
             );
 
             return {
-
-                cliente_id: cliente._id,
-
+                cliente_id: clienteId,
                 razao: cliente.razao || "Cliente sem razão social",
-
                 nivel: usuario?.nivel ?? null
-
             };
 
         });
@@ -8187,31 +8217,44 @@ app.post("/users/login/clientes", async (req, res) => {
         console.log("📥 RESULTADO LOGIN:", resultado);
 
         // =========================================
-        // 6. RETORNAR
+        // 6. VERIFICAR CLIENTES SEM CADASTRO
+        // =========================================
+
+        const idsEncontrados = documentosClientes.map(
+            cliente => String(cliente._id)
+        );
+
+        const idsSemCadastro = clienteIds.filter(
+            id => !idsEncontrados.includes(id)
+        );
+
+        if (idsSemCadastro.length) {
+            console.warn(
+                "⚠️ CLIENTES SEM DOCUMENTO NA COLLECTION CLIENTES:",
+                idsSemCadastro
+            );
+        }
+
+        // =========================================
+        // 7. RETORNAR
         // =========================================
 
         return res.json({
-
             ok: true,
-
             clientes: resultado,
-
             mensagem: "Consulta realizada com sucesso."
-
         });
 
     } catch (erro) {
 
-        console.error("❌ ERRO CONSULTA CLIENTES LOGIN:", erro);
+        console.error("❌ ERRO CONSULTA CLIENTES LOGIN:");
+        console.error(erro);
+        console.error(erro.stack);
 
         return res.status(500).json({
-
             ok: false,
-
             clientes: [],
-
             mensagem: "Erro ao consultar clientes."
-
         });
 
     }
