@@ -1295,60 +1295,58 @@ app.delete("/clientes/:id", async (req, res) => {
 
 // ======================= USERS COM SEGURANÇA =======================
 
-// GET - Buscar usuário APENAS pelo email (para recuperação de senha)
+// GET - Buscar usuário por email e cliente_id
 app.get("/users/email/:email", async (req, res) => {
     try {
-        const email = req.params.email;
-        
-        if (!email) {
-            return res.status(400).json({ erro: "Email é obrigatório" });
+        const email = String(req.params.email || "").trim().toLowerCase();
+        const cliente_id = String(req.query.cliente_id || "").trim();
+
+        if (!email || !cliente_id) {
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: "E-mail e cliente_id são obrigatórios."
+            });
         }
 
-        const user = await db.collection("users").findOne({ 
-            email: email.toLowerCase().trim()
+        console.log("🔍 BUSCA PARA RECUPERAÇÃO:", {
+            email,
+            cliente_id
+        });
+
+        const user = await db.collection("users").findOne({
+            email,
+            cliente_id
         });
 
         if (!user) {
-            return res.status(404).json({ erro: "Usuário não encontrado" });
+            return res.status(404).json({
+                sucesso: false,
+                mensagem: "Usuário não encontrado neste cliente."
+            });
         }
 
-        // ✅ Retorna apenas dados necessários para recuperação (sem senha)
         const { senha, ...userSemSenha } = user;
-        
+
+        console.log("✅ Usuário localizado:", {
+            usuario_id: user._id,
+            cliente_id: user.cliente_id
+        });
+
         res.json({
             sucesso: true,
             usuario: userSemSenha,
-            mensagem: "Usuário encontrado"
+            mensagem: "Usuário encontrado."
         });
 
     } catch (err) {
-        console.error("Erro ao buscar usuário por email:", err);
-        res.status(500).json({ erro: "Erro ao buscar usuário" });
+        console.error("❌ Erro ao buscar usuário por email:", err);
+
+        res.status(500).json({
+            sucesso: false,
+            mensagem: "Erro ao buscar usuário."
+        });
     }
 });
-
-async function gerarId() {
-
-    const letras = "123456789ABCDEFGHJKMNPQRSTUVXWYZ";
-
-    while (true) {
-
-        let id = "";
-
-        for (let i = 0; i < 12; i++) {
-            id += letras[Math.floor(Math.random() * letras.length)];
-        }
-
-        const existe = await db.collection("users").findOne({ _id: id });
-
-        if (!existe) {
-            return id;
-        }
-    }
-
-}
-
-
 
 // ===============================================
 // PUT SYNC USERS V2
@@ -1980,51 +1978,73 @@ app.get("/users/:id", async (req, res) => {
 
 app.post("/recuperacao/redefinir-senha", async (req, res) => {
     try {
-        console.log("🔍 Dados recebidos:", req.body);
-        
-        const { email, novaSenha } = req.body;
-        
-        if (!email || !novaSenha) {
-            return res.status(400).json({ 
-                sucesso: false, 
-                mensagem: "❌ Dados incompletos." 
-            });
-        }
-
-        const usuario = await db.collection("users").findOne({ 
-            email: email.toLowerCase().trim()
+        console.log("🔍 DADOS RECEBIDOS PARA REDEFINIR SENHA:", {
+            email: req.body.email,
+            cliente_id: req.body.cliente_id
         });
 
-        if (!usuario) {
-            return res.status(404).json({ 
-                sucesso: false, 
-                mensagem: "❌ Usuário não encontrado." 
+        const email = String(req.body.email || "").trim().toLowerCase();
+        const cliente_id = String(req.body.cliente_id || "").trim();
+        const novaSenha = req.body.novaSenha;
+
+        if (!email || !cliente_id || !novaSenha) {
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: "E-mail, cliente_id e nova senha são obrigatórios."
             });
         }
 
-        // ✅ ATUALIZA senha E atualizadoEm no formato ISO
-        await db.collection("users").updateOne(
-            { _id: usuario._id },
-            { 
-                $set: { 
+        const filtro = {
+            email,
+            cliente_id
+        };
+
+        const usuario = await db.collection("users").findOne(filtro);
+
+        if (!usuario) {
+            return res.status(404).json({
+                sucesso: false,
+                mensagem: "Usuário não encontrado neste cliente."
+            });
+        }
+
+        const resultado = await db.collection("users").updateOne(
+            {
+                _id: usuario._id,
+                email,
+                cliente_id
+            },
+            {
+                $set: {
                     senha: novaSenha,
-                    atualizadoEm: new Date().toISOString() // ✅ Formato "2025-11-15T15:02:22.970Z"
+                    atualizadoEm: new Date().toISOString()
                 }
             }
         );
 
-        console.log("✅ Senha e atualizadoEm atualizados com sucesso!");
-        
-        res.json({ 
-            sucesso: true, 
-            mensagem: "✅ Senha redefinida com sucesso!" 
+        if (resultado.modifiedCount !== 1) {
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: "Não foi possível atualizar a senha."
+            });
+        }
+
+        console.log("✅ SENHA ATUALIZADA:", {
+            usuario_id: usuario._id,
+            cliente_id: usuario.cliente_id
+        });
+
+        res.json({
+            sucesso: true,
+            mensagem: "Senha redefinida com sucesso!"
         });
 
     } catch (err) {
-        console.error("❌ ERRO DETALHADO:", err);
-        res.status(500).json({ 
-            sucesso: false, 
-            mensagem: "❌ Erro interno ao redefinir senha" 
+        console.error("❌ ERRO AO REDEFINIR SENHA:", err);
+
+        res.status(500).json({
+            sucesso: false,
+            mensagem: "Erro interno ao redefinir senha."
         });
     }
 });
