@@ -55,6 +55,23 @@ console.log("======================================");
     );
 
     // =============================================
+    // GARANTIR QUE A COLEÇÃO EXISTA
+    // =============================================
+
+    const colecoes = await db.listCollections(
+        { name: "recuperacao_senhas" },
+        { nameOnly: true }
+    ).toArray();
+
+    if (colecoes.length === 0) {
+
+        await db.createCollection("recuperacao_senhas");
+
+        console.log("✅ Coleção recuperacao_senhas criada.");
+
+    }
+
+    // =============================================
     // 1. ÍNDICE ÚNICO: EMAIL + CLIENTE
     // =============================================
 
