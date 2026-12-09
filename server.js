@@ -8075,9 +8075,21 @@ app.post("/users/login/clientes", async (req, res) => {
 
     try {
 
-        if (!db) {
-    throw new Error("MongoDB ainda não está conectado.");
-	}
+        // =========================================
+        // 1. OBTER CONEXÃO COM MONGODB
+        // =========================================
+
+        const banco = db || req.app.locals.db;
+
+        if (!banco) {
+            throw new Error("MongoDB não está disponível na rota.");
+        }
+
+        console.log("🔌 BANCO DISPONÍVEL:", !!banco);
+
+        // =========================================
+        // 2. VALIDAR E-MAIL
+        // =========================================
 
         const emailFormatado = String(req.body?.email || "")
             .trim()
@@ -8099,7 +8111,7 @@ app.post("/users/login/clientes", async (req, res) => {
         // 2. BUSCAR USUÁRIOS PELO E-MAIL
         // =========================================
 
-        const usuarios = await db.collection("users")
+        const usuarios = await banco.collection("users")
             .find(
                 {
                     email: emailFormatado
@@ -8163,7 +8175,7 @@ app.post("/users/login/clientes", async (req, res) => {
         // 4. BUSCAR CLIENTES
         // =========================================
 
-        const documentosClientes = await db.collection("clientes")
+        const documentosClientes = await banco.collection("clientes")
             .find(
                 {
                     _id: {
