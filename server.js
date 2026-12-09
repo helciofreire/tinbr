@@ -8075,19 +8075,9 @@ app.post("/users/login/clientes", async (req, res) => {
 
     try {
 
-        const db = req.app.locals.db;
-
-        console.log("======================================");
-        console.log("🔎 CONSULTA CLIENTES LOGIN");
-        console.log("======================================");
-
-        // =========================================
-        // 1. VERIFICAR CONEXÃO COM BANCO
-        // =========================================
-
         if (!db) {
-            throw new Error("Banco de dados não encontrado em req.app.locals.db");
-        }
+    throw new Error("MongoDB ainda não está conectado.");
+	}
 
         const emailFormatado = String(req.body?.email || "")
             .trim()
