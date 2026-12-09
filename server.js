@@ -39,6 +39,13 @@ async function conectarBanco() {
     app.locals.db = db;
     app.locals.client = client;
 
+	console.log("======================================");
+console.log("🔌 VERIFICAÇÃO DA CONEXÃO");
+console.log("db existe:", !!db);
+console.log("db.databaseName:", db?.databaseName);
+console.log("app.locals.db existe:", !!app.locals.db);
+console.log("======================================");
+
     // =============================================
     // COLEÇÃO DE RECUPERAÇÃO DE SENHAS
     // =============================================
@@ -8075,6 +8082,16 @@ app.post("/users/login/clientes", async (req, res) => {
 
     try {
 
+	console.log("======================================");
+console.log("🔎 VERIFICAÇÃO DO BANCO NA ROTA");
+console.log("db existe:", !!db);
+console.log("req.app.locals.db existe:", !!req.app.locals.db);
+console.log("app.locals.db existe:", !!app.locals.db);
+console.log("Mesmo app:", req.app === app);
+console.log("======================================");
+
+const banco = db || req.app.locals.db;
+
         // =========================================
         // 1. OBTER CONEXÃO COM MONGODB
         // =========================================
@@ -8271,3 +8288,8 @@ app.listen(PORT, "0.0.0.0", () => console.log("Servidor rodando na porta", PORT)
 
 export default app;
 
+// =====================================================
+// INICIAR SERVIDOR
+// =====================================================
+
+startServer();
