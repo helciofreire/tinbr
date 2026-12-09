@@ -8096,8 +8096,6 @@ const banco = db || req.app.locals.db;
         // 1. OBTER CONEXÃO COM MONGODB
         // =========================================
 
-        const banco = db || req.app.locals.db;
-
         if (!banco) {
             throw new Error("MongoDB não está disponível na rota.");
         }
