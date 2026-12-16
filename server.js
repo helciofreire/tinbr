@@ -12,7 +12,9 @@ import bcrypt from "bcryptjs";
 import {
     createHmac,
     randomBytes,
-    timingSafeEqual
+    timingSafeEqual,
+    createCipheriv,
+    createDecipheriv
 } from "node:crypto";
 
 const app = express();
