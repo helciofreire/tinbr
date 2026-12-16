@@ -50,6 +50,88 @@ async function conectarBanco() {
     );
 
 // =====================================================
+// CRIPTOGRAFIA DOS DADOS ASAAS DOS AGENTES
+// =====================================================
+
+function obterChaveAgentes() {
+
+    const chave = process.env.AGENTES_CRYPTO_KEY;
+
+    if (!chave || !/^[a-fA-F0-9]{64}$/.test(chave)) {
+        throw new Error("AGENTES_CRYPTO_KEY ausente ou inválida.");
+    }
+
+    return Buffer.from(chave, "hex");
+}
+
+
+// =====================================================
+// CRIPTOGRAFAR
+// =====================================================
+
+function criptografarAgente(valor) {
+
+    if (!valor) return null;
+
+    const chave = obterChaveAgentes();
+
+    const iv = randomBytes(12);
+
+    const cipher = createCipheriv(
+        "aes-256-gcm",
+        chave,
+        iv
+    );
+
+    const criptografado = Buffer.concat([
+        cipher.update(String(valor), "utf8"),
+        cipher.final()
+    ]);
+
+    const tag = cipher.getAuthTag();
+
+    return [
+        iv.toString("hex"),
+        tag.toString("hex"),
+        criptografado.toString("hex")
+    ].join(":");
+}
+
+
+// =====================================================
+// DESCRIPTOGRAFAR
+// =====================================================
+
+function descriptografarAgente(valor) {
+
+    if (!valor) return null;
+
+    const partes = String(valor).split(":");
+
+    if (partes.length !== 3) {
+        throw new Error("Formato de dado criptografado inválido.");
+    }
+
+    const [ivHex, tagHex, dadosHex] = partes;
+
+    const decipher = createDecipheriv(
+        "aes-256-gcm",
+        obterChaveAgentes(),
+        Buffer.from(ivHex, "hex")
+    );
+
+    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+
+    const resultado = Buffer.concat([
+        decipher.update(Buffer.from(dadosHex, "hex")),
+        decipher.final()
+    ]);
+
+    return resultado.toString("utf8");
+}
+
+
+// =====================================================
 // PREPARAR COLEÇÃO AGENTES
 // =====================================================
 
