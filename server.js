@@ -130,6 +130,45 @@ async function conectarBanco() {
         "recuperacao_senhas"
     );
 
+    
+    // =============================================
+    // COLEÇÃO DE RECUPERAÇÃO DOS AGENTES
+    // =============================================
+
+    const recuperacaoAgentesCollection = db.collection(
+        "recuperacao_agentes"
+    );
+
+    const colecoesAgentes = await db.listCollections(
+        { name: "recuperacao_agentes" },
+        { nameOnly: true }
+    ).toArray();
+
+    if (colecoesAgentes.length === 0) {
+        await db.createCollection("recuperacao_agentes");
+        console.log("✅ Coleção recuperacao_agentes criada.");
+    }
+
+    // Índice único por e-mail, sem cliente_id
+    await recuperacaoAgentesCollection.createIndex(
+        { email: 1 },
+        {
+            unique: true,
+            name: "recuperacao_agentes_email_unique"
+        }
+    );
+
+    // Limpeza automática dos registros expirados
+    await recuperacaoAgentesCollection.createIndex(
+        { limpezaEm: 1 },
+        {
+            expireAfterSeconds: 0,
+            name: "recuperacao_agentes_ttl"
+        }
+    );
+
+    console.log("✅ Coleção recuperacao_agentes preparada.");
+
 
 
 
@@ -602,6 +641,8 @@ app.post("/agentes", async (req, res) => {
             // Aprovação controlada pelo servidor
             status: "pendente",
 
+	    percentual: 30,
+
             dataCadastro: agora,
 
             atualizadoEm: agora
@@ -862,6 +903,581 @@ app.post("/agentes/login", async (req, res) => {
     }
 
 });
+
+
+
+// =====================================================
+// 1. BUSCAR AGENTE PELO E-MAIL
+// POST /recuperacao/agentes/buscar
+// =====================================================
+
+app.post("/recuperacao/agentes/buscar", async (req, res) => {
+
+    try {
+
+        if (!validarSecretRecuperacao(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        if (!email) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe o e-mail."
+            });
+        }
+
+        const agente = await db.collection("agentes").findOne({
+            email
+        });
+
+        if (!agente) {
+            return res.status(200).json({
+                ok: true,
+                encontrado: false,
+                permitido: false,
+                mensagem: "Parceiro não encontrado."
+            });
+        }
+
+        // A SITUAÇÃO É DEFINIDA EXCLUSIVAMENTE PELO STATUS
+
+        if (agente.status !== "ativo") {
+
+            return res.status(200).json({
+                ok: true,
+                encontrado: true,
+                permitido: false,
+                status: agente.status,
+                mensagem: agente.status === "pendente"
+                    ? "Cadastro aguardando aprovação."
+                    : "Cadastro bloqueado."
+            });
+        }
+
+        return res.status(200).json({
+            ok: true,
+            encontrado: true,
+            permitido: true,
+            status: agente.status,
+            nome: agente.nome,
+            mensagem: "Parceiro encontrado."
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /recuperacao/agentes/buscar:",
+            erro.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao consultar parceiro."
+        });
+    }
+});
+
+
+// =====================================================
+// 2. GERAR CÓDIGO DE RECUPERAÇÃO
+// POST /recuperacao/agentes/gerar-codigo
+// =====================================================
+
+app.post("/recuperacao/agentes/gerar-codigo", async (req, res) => {
+
+    try {
+
+        if (!validarSecretRecuperacao(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        if (!email) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe o e-mail."
+            });
+        }
+
+        // ---------------------------------------------
+        // CONFIRMAR AGENTE
+        // ---------------------------------------------
+
+        const agente = await db.collection("agentes").findOne({
+            email,
+            status: "ativo"
+        });
+
+        if (!agente) {
+            return res.status(403).json({
+                ok: false,
+                mensagem: "Parceiro não encontrado ou sem autorização para recuperar a senha."
+            });
+        }
+
+        const colecao = db.collection("recuperacao_agentes");
+
+        const agora = new Date();
+
+        // ---------------------------------------------
+        // LIMITAR REENVIO A 60 SEGUNDOS
+        // ---------------------------------------------
+
+        const anterior = await colecao.findOne({
+            email
+        });
+
+        if (
+            anterior &&
+            anterior.criadoEm &&
+            new Date(anterior.criadoEm).getTime() >
+                agora.getTime() - 60 * 1000
+        ) {
+            return res.status(429).json({
+                ok: false,
+                mensagem: "Aguarde 60 segundos antes de solicitar outro código."
+            });
+        }
+
+        // ---------------------------------------------
+        // GERAR CÓDIGO
+        // ---------------------------------------------
+
+        const codigo = randomBytes(4)
+            .toString("hex")
+            .toUpperCase();
+
+        const codigoHash = gerarHashRecuperacao(codigo);
+
+        const expiracao = new Date(
+            agora.getTime() + 10 * 60 * 1000
+        );
+
+        const limpezaEm = new Date(
+            agora.getTime() + 24 * 60 * 60 * 1000
+        );
+
+        const dadosRecuperacao = {
+            email,
+            codigoHash,
+            expiracao,
+            tentativas: 0,
+            validado: false,
+            tokenRedefinicaoHash: null,
+            tokenExpiracao: null,
+            utilizado: false,
+            criadoEm: agora,
+            limpezaEm
+        };
+
+        // ---------------------------------------------
+        // ATUALIZAR OU CRIAR REGISTRO
+        // ---------------------------------------------
+
+        if (anterior) {
+
+            const resultado = await colecao.updateOne(
+                {
+                    _id: anterior._id,
+                    criadoEm: anterior.criadoEm
+                },
+                {
+                    $set: dadosRecuperacao
+                }
+            );
+
+            if (resultado.modifiedCount !== 1) {
+                return res.status(429).json({
+                    ok: false,
+                    mensagem: "Não foi possível gerar o código. Tente novamente."
+                });
+            }
+
+        } else {
+
+            await colecao.insertOne(dadosRecuperacao);
+        }
+
+        // O CÓDIGO É DEVOLVIDO AO BACKEND WIX
+        // PARA ENVIO PELO SEND EMAIL DA PÁGINA.
+
+        return res.status(200).json({
+            ok: true,
+            codigo,
+            mensagem: "Código gerado com sucesso."
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /recuperacao/agentes/gerar-codigo:",
+            erro.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao gerar código de recuperação."
+        });
+    }
+});
+
+
+// =====================================================
+// 3. VALIDAR CÓDIGO DE RECUPERAÇÃO
+// POST /recuperacao/agentes/validar-codigo
+// =====================================================
+
+app.post("/recuperacao/agentes/validar-codigo", async (req, res) => {
+
+    try {
+
+        if (!validarSecretRecuperacao(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        const codigo = String(req.body.codigo || "")
+            .trim()
+            .toUpperCase();
+
+        if (!email || !codigo) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe o e-mail e o código."
+            });
+        }
+
+        if (!/^[A-F0-9]{8}$/.test(codigo)) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido."
+            });
+        }
+
+        // ---------------------------------------------
+        // CONFIRMAR QUE O AGENTE CONTINUA ATIVO
+        // ---------------------------------------------
+
+        const agente = await db.collection("agentes").findOne({
+            email,
+            status: "ativo"
+        });
+
+        if (!agente) {
+            return res.status(403).json({
+                ok: false,
+                mensagem: "Parceiro sem autorização para recuperar a senha."
+            });
+        }
+
+        const colecao = db.collection("recuperacao_agentes");
+
+        const agora = new Date();
+
+        const registro = await colecao.findOne({
+            email
+        });
+
+        if (!registro) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido ou expirado."
+            });
+        }
+
+        // ---------------------------------------------
+        // VERIFICAR EXPIRAÇÃO E TENTATIVAS
+        // ---------------------------------------------
+
+        if (
+            registro.validado === true ||
+            registro.utilizado === true ||
+            !registro.expiracao ||
+            new Date(registro.expiracao) <= agora
+        ) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido ou expirado."
+            });
+        }
+
+        if ((registro.tentativas || 0) >= 5) {
+            return res.status(429).json({
+                ok: false,
+                mensagem: "Limite de tentativas atingido. Solicite outro código."
+            });
+        }
+
+        // ---------------------------------------------
+        // COMPARAR HASH
+        // ---------------------------------------------
+
+        const codigoHashRecebido = gerarHashRecuperacao(codigo);
+
+        const hashArmazenado = Buffer.from(
+            registro.codigoHash || "",
+            "hex"
+        );
+
+        const hashRecebido = Buffer.from(
+            codigoHashRecebido,
+            "hex"
+        );
+
+        const codigoCorreto =
+            hashArmazenado.length === hashRecebido.length &&
+            timingSafeEqual(hashArmazenado, hashRecebido);
+
+        if (!codigoCorreto) {
+
+            await colecao.updateOne(
+                {
+                    _id: registro._id,
+                    validado: false,
+                    tentativas: { $lt: 5 }
+                },
+                {
+                    $inc: {
+                        tentativas: 1
+                    }
+                }
+            );
+
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código incorreto."
+            });
+        }
+
+        // ---------------------------------------------
+        // GERAR TOKEN TEMPORÁRIO
+        // ---------------------------------------------
+
+        const tokenRedefinicao = randomBytes(32).toString("hex");
+
+        const tokenRedefinicaoHash = gerarHashRecuperacao(
+            tokenRedefinicao
+        );
+
+        const tokenExpiracao = new Date(
+            agora.getTime() + 10 * 60 * 1000
+        );
+
+        // ---------------------------------------------
+        // MARCAR CÓDIGO COMO VALIDADO
+        // ---------------------------------------------
+
+        const resultado = await colecao.updateOne(
+            {
+                _id: registro._id,
+                codigoHash: codigoHashRecebido,
+                validado: false,
+                utilizado: false,
+                expiracao: { $gt: agora },
+                tentativas: { $lt: 5 }
+            },
+            {
+                $set: {
+                    validado: true,
+                    tokenRedefinicaoHash,
+                    tokenExpiracao,
+                    validadoEm: agora
+                }
+            }
+        );
+
+        if (resultado.modifiedCount !== 1) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Código inválido ou expirado."
+            });
+        }
+
+        return res.status(200).json({
+            ok: true,
+            sucesso: true,
+            tokenRedefinicao,
+            mensagem: "Código validado com sucesso."
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /recuperacao/agentes/validar-codigo:",
+            erro.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao validar código."
+        });
+    }
+});
+
+
+// =====================================================
+// 4. REDEFINIR SENHA DO AGENTE
+// POST /recuperacao/agentes/redefinir-senha
+// =====================================================
+
+app.post("/recuperacao/agentes/redefinir-senha", async (req, res) => {
+
+    try {
+
+        if (!validarSecretRecuperacao(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        const novaSenha = String(req.body.novaSenha || "");
+
+        const token = String(req.body.token || "").trim();
+
+        if (!email || !novaSenha || !token) {
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: "Dados obrigatórios não informados."
+            });
+        }
+
+        if (novaSenha.length < 8) {
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: "A senha deve possuir pelo menos 8 caracteres."
+            });
+        }
+
+        // ---------------------------------------------
+        // CONFIRMAR AGENTE PELO STATUS
+        // ---------------------------------------------
+
+        const agente = await db.collection("agentes").findOne({
+            email,
+            status: "ativo"
+        });
+
+        if (!agente) {
+            return res.status(403).json({
+                sucesso: false,
+                mensagem: "Parceiro sem autorização para redefinir a senha."
+            });
+        }
+
+        // ---------------------------------------------
+        // GERAR HASH DO TOKEN
+        // ---------------------------------------------
+
+        const tokenHash = gerarHashRecuperacao(token);
+
+        const agora = new Date();
+
+        const colecao = db.collection("recuperacao_agentes");
+
+        // ---------------------------------------------
+        // CONSUMIR AUTORIZAÇÃO
+        // ---------------------------------------------
+
+        const autorizacao = await colecao.updateOne(
+            {
+                email,
+                validado: true,
+                tokenRedefinicaoHash: tokenHash,
+                tokenExpiracao: { $gt: agora },
+                utilizado: false
+            },
+            {
+                $set: {
+                    utilizado: true,
+                    utilizadoEm: agora
+                }
+            }
+        );
+
+        if (autorizacao.modifiedCount !== 1) {
+            return res.status(403).json({
+                sucesso: false,
+                mensagem: "Autorização inválida ou expirada. Solicite um novo código."
+            });
+        }
+
+        // ---------------------------------------------
+        // GERAR HASH DA NOVA SENHA
+        // ---------------------------------------------
+
+        const senhaHash = await bcrypt.hash(novaSenha, 12);
+
+        // ---------------------------------------------
+        // ATUALIZAR SOMENTE AGENTE COM STATUS ATIVO
+        // ---------------------------------------------
+
+        const resultado = await db.collection("agentes").updateOne(
+            {
+                _id: agente._id,
+                status: "ativo"
+            },
+            {
+                $set: {
+                    senha: senhaHash,
+                    atualizadoEm: new Date()
+                }
+            }
+        );
+
+        if (resultado.modifiedCount !== 1) {
+            return res.status(403).json({
+                sucesso: false,
+                mensagem: "Não foi possível atualizar a senha. Verifique a situação do cadastro."
+            });
+        }
+
+        console.log("✅ SENHA DO AGENTE ATUALIZADA.");
+
+        return res.status(200).json({
+            ok: true,
+            sucesso: true,
+            mensagem: "Senha redefinida com sucesso!"
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /recuperacao/agentes/redefinir-senha:",
+            erro.message
+        );
+
+        return res.status(500).json({
+            sucesso: false,
+            mensagem: "Erro interno ao redefinir senha."
+        });
+    }
+});
+
+
 
 
 
