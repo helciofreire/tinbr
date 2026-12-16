@@ -39,13 +39,6 @@ async function conectarBanco() {
     app.locals.db = db;
     app.locals.client = client;
 
-	console.log("======================================");
-console.log("🔌 VERIFICAÇÃO DA CONEXÃO");
-console.log("db existe:", !!db);
-console.log("db.databaseName:", db?.databaseName);
-console.log("app.locals.db existe:", !!app.locals.db);
-console.log("======================================");
-
     // =============================================
     // COLEÇÃO DE RECUPERAÇÃO DE SENHAS
     // =============================================
@@ -53,6 +46,31 @@ console.log("======================================");
     const recuperacaoCollection = db.collection(
         "recuperacao_senhas"
     );
+
+// =====================================================
+// PREPARAR COLEÇÃO AGENTES
+// =====================================================
+
+const agentesCollection = db.collection("agentes");
+
+await agentesCollection.createIndex(
+    { email: 1 },
+    {
+        unique: true,
+        name: "agentes_email_unique"
+    }
+);
+
+await agentesCollection.createIndex(
+    { documento: 1 },
+    {
+        unique: true,
+        name: "agentes_documento_unique"
+    }
+);
+
+console.log("✅ Coleção agentes preparada.");
+
 
     // =============================================
     // GARANTIR QUE A COLEÇÃO EXISTA
@@ -223,6 +241,66 @@ function senhaValida(senha) {
   return regex.test(senha);
 }
 
+
+// =====================================================
+// HELPERS - AGENTES
+// =====================================================
+
+function normalizarEmailAgente(email) {
+    return String(email || "").trim().toLowerCase();
+}
+
+function limparDocumentoAgente(documento) {
+    return String(documento || "").replace(/\D/g, "");
+}
+
+function gerarIdAgente() {
+    return "AGT" + randomBytes(8).toString("hex").toUpperCase();
+}
+
+// =====================================================
+// AUTENTICAÇÃO DAS ROTAS DE AGENTES
+// =====================================================
+
+function validarSecretAgentes(req) {
+
+    const segredoServidor = process.env.AGENTES_API_SECRET;
+
+    const segredoRecebido = String(
+        req.headers["x-agentes-secret"] || ""
+    );
+
+    if (!segredoServidor || !segredoRecebido) {
+        return false;
+    }
+
+    const esperado = Buffer.from(segredoServidor);
+    const recebido = Buffer.from(segredoRecebido);
+
+    if (esperado.length !== recebido.length) {
+        return false;
+    }
+
+    return timingSafeEqual(esperado, recebido);
+}
+
+
+// =====================================================
+// HELPERS - AGENTES
+// =====================================================
+
+function normalizarEmailAgente(email) {
+    return String(email || "").trim().toLowerCase();
+}
+
+function limparDocumentoAgente(documento) {
+    return String(documento || "").replace(/\D/g, "");
+}
+
+function gerarIdAgente() {
+    return "AGT" + randomBytes(8).toString("hex").toUpperCase();
+}
+
 // 🔖 Constantes de ações de histórico
 const ACAO_HISTORICO = {
   BLOQUEIO: "bloqueio",
@@ -241,6 +319,421 @@ const ACAO_HISTORICO_PROPRIEDADE = {
   ALTERACAO_DADOS: "alteracao_dados"
 
 };
+
+// =====================================================
+// AUTENTICAÇÃO DAS ROTAS DE AGENTES
+// =====================================================
+
+function validarSecretAgentes(req) {
+
+    const segredoServidor = process.env.AGENTES_API_SECRET;
+
+    const segredoRecebido = String(
+        req.headers["x-agentes-secret"] || ""
+    );
+
+    if (!segredoServidor || !segredoRecebido) {
+        return false;
+    }
+
+    const esperado = Buffer.from(segredoServidor);
+    const recebido = Buffer.from(segredoRecebido);
+
+    if (esperado.length !== recebido.length) {
+        return false;
+    }
+
+    return timingSafeEqual(esperado, recebido);
+}
+
+
+ // =====================================================
+// CADASTRAR AGENTE
+// POST /agentes
+// =====================================================
+
+app.post("/agentes", async (req, res) => {
+
+    try {
+
+        // 1. AUTENTICAR WIX -> RENDER
+
+        if (!validarSecretAgentes(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const db = req.app.locals.db;
+
+        // 2. RECEBER DADOS
+
+        const {
+            nome,
+            documento,
+            email,
+            telefone,
+            senha
+        } = req.body || {};
+
+        const nomeFormatado = String(nome || "").trim();
+
+        const documentoFormatado =
+            limparDocumentoAgente(documento);
+
+        const emailFormatado =
+            normalizarEmailAgente(email);
+
+        const telefoneFormatado =
+            limparDocumentoAgente(telefone);
+
+        const senhaFormatada = String(senha || "");
+
+        // 3. VALIDAR CAMPOS
+
+        if (
+            !nomeFormatado ||
+            !documentoFormatado ||
+            !emailFormatado ||
+            !senhaFormatada
+        ) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Preencha todos os campos obrigatórios."
+            });
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailFormatado)) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "E-mail inválido."
+            });
+        }
+
+        if (
+            documentoFormatado.length !== 11 &&
+            documentoFormatado.length !== 14
+        ) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "CPF ou CNPJ inválido."
+            });
+        }
+
+        // 4. VERIFICAR DUPLICIDADE
+
+        const existente = await db.collection("agentes").findOne({
+            $or: [
+                { email: emailFormatado },
+                { documento: documentoFormatado }
+            ]
+        });
+
+        if (existente) {
+
+            const mensagem =
+                existente.email === emailFormatado
+                    ? "Este e-mail já está cadastrado."
+                    : "Este CPF/CNPJ já está cadastrado.";
+
+            return res.status(409).json({
+                ok: false,
+                mensagem
+            });
+        }
+
+        // 5. GERAR HASH DA SENHA
+
+        const senhaHash = await bcrypt.hash(
+            senhaFormatada,
+            12
+        );
+
+        // 6. GERAR ID
+
+        const agenteId = gerarIdAgente();
+
+        // 7. MONTAR DOCUMENTO
+
+        const agora = new Date();
+
+        const novoAgente = {
+
+            _id: agenteId,
+
+            nome: nomeFormatado,
+            documento: documentoFormatado,
+            email: emailFormatado,
+            telefone: telefoneFormatado,
+
+            senha: senhaHash,
+
+            walletId: null,
+            accountId: null,
+
+            percentual: null,
+
+            status: "pendente",
+            ativo: false,
+
+            dataCadastro: agora,
+            atualizadoEm: agora
+
+        };
+
+        // 8. INSERIR NO MONGODB
+
+        await db.collection("agentes").insertOne(novoAgente);
+
+        console.log("✅ AGENTE CADASTRADO:", {
+            agente_id: agenteId,
+            email: emailFormatado,
+            status: "pendente"
+        });
+
+        // 9. RETORNAR
+
+        return res.status(201).json({
+
+            ok: true,
+
+            agente_id: agenteId,
+
+            nome: nomeFormatado,
+
+            status: "pendente",
+
+            mensagem: "Cadastro recebido com sucesso. Aguarde a aprovação."
+
+        });
+
+    } catch (erro) {
+
+        if (erro.code === 11000) {
+            return res.status(409).json({
+                ok: false,
+                mensagem: "E-mail ou documento já cadastrado."
+            });
+        }
+
+        console.error("❌ ERRO CADASTRO AGENTE:", erro);
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao cadastrar agente."
+        });
+
+    }
+
+});
+
+
+
+// =====================================================
+// CONSULTAR AGENTE PARA LOGIN
+// POST /agentes/consultar-login
+// =====================================================
+
+app.post("/agentes/consultar-login", async (req, res) => {
+
+    try {
+
+        // 1. AUTENTICAR WIX -> RENDER
+
+        if (!validarSecretAgentes(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const db = req.app.locals.db;
+
+        // 2. RECEBER E-MAIL
+
+        const email = normalizarEmailAgente(req.body?.email);
+
+        if (!email) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe seu e-mail."
+            });
+        }
+
+        // 3. CONSULTAR AGENTE
+
+        const agente = await db.collection("agentes").findOne(
+            { email },
+            {
+                projection: {
+                    _id: 1,
+                    status: 1,
+                    ativo: 1
+                }
+            }
+        );
+
+        // 4. NÃO ENCONTRADO
+
+        if (!agente) {
+            return res.json({
+                ok: false,
+                encontrado: false,
+                mensagem: "E-mail não encontrado."
+            });
+        }
+
+        // 5. VERIFICAR ATIVAÇÃO
+
+        if (
+            agente.ativo !== true ||
+            agente.status !== "ativo"
+        ) {
+            return res.json({
+                ok: true,
+                encontrado: true,
+                ativo: false,
+                mensagem: "Cadastro aguardando aprovação ou inativo."
+            });
+        }
+
+        // 6. AGENTE LIBERADO
+
+        return res.json({
+            ok: true,
+            encontrado: true,
+            ativo: true,
+            mensagem: "Agente localizado."
+        });
+
+    } catch (erro) {
+
+        console.error("❌ ERRO CONSULTA AGENTE:", erro);
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao consultar agente."
+        });
+
+    }
+
+});
+
+
+
+// =====================================================
+// LOGIN AGENTE
+// POST /agentes/login
+// =====================================================
+
+app.post("/agentes/login", async (req, res) => {
+
+    try {
+
+        // 1. AUTENTICAR WIX -> RENDER
+
+        if (!validarSecretAgentes(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const db = req.app.locals.db;
+
+        // 2. RECEBER DADOS
+
+        const email = normalizarEmailAgente(req.body?.email);
+
+        const senha = String(req.body?.senha || "");
+
+        console.log("🔐 LOGIN AGENTE:", {
+            email,
+            temSenha: !!senha
+        });
+
+        if (!email || !senha) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "E-mail e senha são obrigatórios."
+            });
+        }
+
+        // 3. BUSCAR AGENTE
+
+        const agente = await db.collection("agentes").findOne({
+            email
+        });
+
+        if (!agente) {
+            return res.json({
+                ok: false,
+                mensagem: "E-mail ou senha incorretos."
+            });
+        }
+
+        // 4. VALIDAR STATUS
+
+        if (
+            agente.ativo !== true ||
+            agente.status !== "ativo"
+        ) {
+            return res.json({
+                ok: false,
+                mensagem: "Seu cadastro ainda não está ativo."
+            });
+        }
+
+        // 5. VALIDAR HASH DA SENHA
+
+        const senhaCorreta = await bcrypt.compare(
+            senha,
+            agente.senha
+        );
+
+        if (!senhaCorreta) {
+            return res.json({
+                ok: false,
+                mensagem: "E-mail ou senha incorretos."
+            });
+        }
+
+        // 6. LOGIN AUTORIZADO
+
+        console.log("✅ LOGIN AGENTE:", {
+            agente_id: agente._id,
+            nome: agente.nome
+        });
+
+        return res.json({
+
+            ok: true,
+
+            agente_id: agente._id,
+
+            nome: agente.nome,
+
+            walletId: agente.walletId || "",
+
+            mensagem: "Login realizado com sucesso."
+
+        });
+
+    } catch (erro) {
+
+        console.error("❌ ERRO LOGIN AGENTE:", erro);
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro interno ao realizar login."
+        });
+
+    }
+
+});
+
+
 
 // =====================================================
 // INICIAR RECUPERAÇÃO DE SENHA
