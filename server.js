@@ -285,22 +285,6 @@ function validarSecretAgentes(req) {
 }
 
 
-// =====================================================
-// HELPERS - AGENTES
-// =====================================================
-
-function normalizarEmailAgente(email) {
-    return String(email || "").trim().toLowerCase();
-}
-
-function limparDocumentoAgente(documento) {
-    return String(documento || "").replace(/\D/g, "");
-}
-
-function gerarIdAgente() {
-    return "AGT" + randomBytes(8).toString("hex").toUpperCase();
-}
-
 // 🔖 Constantes de ações de histórico
 const ACAO_HISTORICO = {
   BLOQUEIO: "bloqueio",
