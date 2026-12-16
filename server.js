@@ -797,6 +797,7 @@ app.post("/agentes/consultar-login", async (req, res) => {
 
 
 
+
 // =====================================================
 // LOGIN AGENTE
 // POST /agentes/login
@@ -820,7 +821,6 @@ app.post("/agentes/login", async (req, res) => {
         // 2. RECEBER DADOS
 
         const email = normalizarEmailAgente(req.body?.email);
-
         const senha = String(req.body?.senha || "");
 
         console.log("🔐 LOGIN AGENTE:", {
@@ -849,14 +849,15 @@ app.post("/agentes/login", async (req, res) => {
         }
 
         // 4. VALIDAR STATUS
+        // SOMENTE O CAMPO STATUS É UTILIZADO.
 
-        if (
-            agente.ativo !== true ||
-            agente.status !== "ativo"
-        ) {
+        if (agente.status !== "ativo") {
             return res.json({
                 ok: false,
-                mensagem: "Seu cadastro ainda não está ativo."
+                status: agente.status,
+                mensagem: agente.status === "pendente"
+                    ? "Seu cadastro está aguardando aprovação."
+                    : "Seu cadastro está bloqueado."
             });
         }
 
@@ -907,6 +908,7 @@ app.post("/agentes/login", async (req, res) => {
     }
 
 });
+
 
 
 
