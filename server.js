@@ -701,6 +701,7 @@ app.post("/agentes", async (req, res) => {
 
 
 
+
 // =====================================================
 // CONSULTAR AGENTE PARA LOGIN
 // POST /agentes/consultar-login
@@ -733,14 +734,14 @@ app.post("/agentes/consultar-login", async (req, res) => {
         }
 
         // 3. CONSULTAR AGENTE
+        // SOMENTE STATUS, SEM CAMPO ATIVO
 
         const agente = await db.collection("agentes").findOne(
             { email },
             {
                 projection: {
                     _id: 1,
-                    status: 1,
-                    ativo: 1
+                    status: 1
                 }
             }
         );
@@ -755,17 +756,18 @@ app.post("/agentes/consultar-login", async (req, res) => {
             });
         }
 
-        // 5. VERIFICAR ATIVAÇÃO
+        // 5. VERIFICAR STATUS
 
-        if (
-            agente.ativo !== true ||
-            agente.status !== "ativo"
-        ) {
+        if (agente.status !== "ativo") {
+
             return res.json({
                 ok: true,
                 encontrado: true,
-                ativo: false,
-                mensagem: "Cadastro aguardando aprovação ou inativo."
+                status: agente.status,
+                permitido: false,
+                mensagem: agente.status === "pendente"
+                    ? "Cadastro aguardando aprovação."
+                    : "Cadastro bloqueado."
             });
         }
 
@@ -774,7 +776,8 @@ app.post("/agentes/consultar-login", async (req, res) => {
         return res.json({
             ok: true,
             encontrado: true,
-            ativo: true,
+            status: agente.status,
+            permitido: true,
             mensagem: "Agente localizado."
         });
 
@@ -790,6 +793,7 @@ app.post("/agentes/consultar-login", async (req, res) => {
     }
 
 });
+
 
 
 
