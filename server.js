@@ -27,28 +27,6 @@ const client = new MongoClient(process.env.MONGO_URL);
 let db;
 let cronIniciado = false;
 
-
-// =====================================================
-// CONECTAR AO MONGODB
-// =====================================================
-
-async function conectarBanco() {
-
-    await client.connect();
-
-    db = client.db(process.env.MONGO_DB);
-
-    app.locals.db = db;
-    app.locals.client = client;
-
-    // =============================================
-    // COLEÇÃO DE RECUPERAÇÃO DE SENHAS
-    // =============================================
-
-    const recuperacaoCollection = db.collection(
-        "recuperacao_senhas"
-    );
-
 // =====================================================
 // CRIPTOGRAFIA DOS DADOS ASAAS DOS AGENTES
 // =====================================================
@@ -129,6 +107,30 @@ function descriptografarAgente(valor) {
 
     return resultado.toString("utf8");
 }
+
+
+// =====================================================
+// CONECTAR AO MONGODB
+// =====================================================
+
+async function conectarBanco() {
+
+    await client.connect();
+
+    db = client.db(process.env.MONGO_DB);
+
+    app.locals.db = db;
+    app.locals.client = client;
+
+    // =============================================
+    // COLEÇÃO DE RECUPERAÇÃO DE SENHAS
+    // =============================================
+
+    const recuperacaoCollection = db.collection(
+        "recuperacao_senhas"
+    );
+
+
 
 
 // =====================================================
