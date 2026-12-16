@@ -305,7 +305,7 @@ function validarSecretAgentes(req) {
 }
 
 
- // =====================================================
+// =====================================================
 // CADASTRAR AGENTE
 // POST /agentes
 // =====================================================
@@ -314,7 +314,9 @@ app.post("/agentes", async (req, res) => {
 
     try {
 
+        // =================================================
         // 1. AUTENTICAR WIX -> RENDER
+        // =================================================
 
         if (!validarSecretAgentes(req)) {
             return res.status(401).json({
@@ -325,17 +327,37 @@ app.post("/agentes", async (req, res) => {
 
         const db = req.app.locals.db;
 
-        // 2. RECEBER DADOS
+        // =================================================
+        // 2. RECEBER TODOS OS DADOS
+        // =================================================
 
         const {
             nome,
             documento,
+            cep,
+            logradouro,
+            numero,
+            complemento,
+            bairro,
+            municipio,
+            uf,
             email,
-            telefone,
-            senha
+            fone1,
+            fone2,
+            obs,
+            birthDate,
+            senha,
+            walletId,
+            accountId
         } = req.body || {};
 
-        const nomeFormatado = String(nome || "").trim();
+        // =================================================
+        // 3. NORMALIZAR DADOS
+        // =================================================
+
+        const nomeFormatado = String(nome || "")
+            .trim()
+            .toUpperCase();
 
         const documentoFormatado =
             limparDocumentoAgente(documento);
@@ -343,18 +365,35 @@ app.post("/agentes", async (req, res) => {
         const emailFormatado =
             normalizarEmailAgente(email);
 
-        const telefoneFormatado =
-            limparDocumentoAgente(telefone);
+        const fone1Formatado =
+            limparDocumentoAgente(fone1);
+
+        const fone2Formatado =
+            limparDocumentoAgente(fone2);
+
+        const cepFormatado =
+            limparDocumentoAgente(cep);
 
         const senhaFormatada = String(senha || "");
 
-        // 3. VALIDAR CAMPOS
+        const walletFormatado =
+            String(walletId || "").trim();
+
+        const accountFormatado =
+            String(accountId || "").trim();
+
+        // =================================================
+        // 4. VALIDAR CAMPOS OBRIGATÓRIOS
+        // =================================================
 
         if (
             !nomeFormatado ||
             !documentoFormatado ||
             !emailFormatado ||
-            !senhaFormatada
+            !fone1Formatado ||
+            !senhaFormatada ||
+            !walletFormatado ||
+            !accountFormatado
         ) {
             return res.status(400).json({
                 ok: false,
@@ -379,7 +418,9 @@ app.post("/agentes", async (req, res) => {
             });
         }
 
-        // 4. VERIFICAR DUPLICIDADE
+        // =================================================
+        // 5. VERIFICAR DUPLICIDADE
+        // =================================================
 
         const existente = await db.collection("agentes").findOne({
             $or: [
@@ -401,46 +442,93 @@ app.post("/agentes", async (req, res) => {
             });
         }
 
-        // 5. GERAR HASH DA SENHA
+        // =================================================
+        // 6. HASH DA SENHA
+        // =================================================
 
         const senhaHash = await bcrypt.hash(
             senhaFormatada,
             12
         );
 
-        // 6. GERAR ID
+        // =================================================
+        // 7. CRIPTOGRAFAR DADOS ASAAS
+        // =================================================
+
+        const walletCriptografada =
+            criptografarAgente(walletFormatado);
+
+        const accountCriptografada =
+            criptografarAgente(accountFormatado);
+
+        // =================================================
+        // 8. GERAR ID
+        // =================================================
 
         const agenteId = gerarIdAgente();
 
-        // 7. MONTAR DOCUMENTO
-
         const agora = new Date();
+
+        // =================================================
+        // 9. MONTAR DOCUMENTO COMPLETO
+        // =================================================
 
         const novoAgente = {
 
             _id: agenteId,
 
             nome: nomeFormatado,
-            documento: documentoFormatado,
-            email: emailFormatado,
-            telefone: telefoneFormatado,
 
+            documento: documentoFormatado,
+
+            cep: cepFormatado,
+
+            logradouro: String(logradouro || "").trim(),
+
+            numero: String(numero || "").trim(),
+
+            complemento: String(complemento || "").trim(),
+
+            bairro: String(bairro || "").trim(),
+
+            municipio: String(municipio || "").trim(),
+
+            uf: String(uf || "").trim().toUpperCase(),
+
+            email: emailFormatado,
+
+            fone1: fone1Formatado,
+
+            fone2: fone2Formatado,
+
+            obs: String(obs || "").trim(),
+
+            birthDate: birthDate || "",
+
+            // Hash irreversível
             senha: senhaHash,
 
-            walletId: null,
-            accountId: null,
+            // Criptografia reversível AES-256-GCM
+            walletId: walletCriptografada,
+
+            accountId: accountCriptografada,
 
             percentual: null,
 
+            // Aprovação controlada pelo servidor
             status: "pendente",
+
             ativo: false,
 
             dataCadastro: agora,
+
             atualizadoEm: agora
 
         };
 
-        // 8. INSERIR NO MONGODB
+        // =================================================
+        // 10. INSERIR NO MONGODB
+        // =================================================
 
         await db.collection("agentes").insertOne(novoAgente);
 
@@ -450,7 +538,9 @@ app.post("/agentes", async (req, res) => {
             status: "pendente"
         });
 
-        // 9. RETORNAR
+        // =================================================
+        // 11. RETORNAR
+        // =================================================
 
         return res.status(201).json({
 
