@@ -599,12 +599,8 @@ app.post("/agentes", async (req, res) => {
 
             accountId: accountCriptografada,
 
-            percentual: null,
-
             // Aprovação controlada pelo servidor
             status: "pendente",
-
-            ativo: false,
 
             dataCadastro: agora,
 
