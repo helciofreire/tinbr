@@ -258,32 +258,6 @@ function gerarIdAgente() {
     return "AGT" + randomBytes(8).toString("hex").toUpperCase();
 }
 
-// =====================================================
-// AUTENTICAÇÃO DAS ROTAS DE AGENTES
-// =====================================================
-
-function validarSecretAgentes(req) {
-
-    const segredoServidor = process.env.AGENTES_API_SECRET;
-
-    const segredoRecebido = String(
-        req.headers["x-agentes-secret"] || ""
-    );
-
-    if (!segredoServidor || !segredoRecebido) {
-        return false;
-    }
-
-    const esperado = Buffer.from(segredoServidor);
-    const recebido = Buffer.from(segredoRecebido);
-
-    if (esperado.length !== recebido.length) {
-        return false;
-    }
-
-    return timingSafeEqual(esperado, recebido);
-}
-
 
 // 🔖 Constantes de ações de histórico
 const ACAO_HISTORICO = {
