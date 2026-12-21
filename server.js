@@ -3014,45 +3014,221 @@ app.get("/clientes/:id", async (req, res) => {
   }
 });
 
-// POST - ADICIONAR novo cliente
+
+
+// =====================================================
+// POST - ADICIONAR NOVO CLIENTE
+// =====================================================
+
 app.post("/clientes", async (req, res) => {
-  try {
-    const dados = req.body;
-    
-    // ✅ ADICIONAR VALIDAÇÃO DE DUPLICATA
-    if (dados.documento) {
-      const existente = await db.collection("clientes").findOne({
-        documento: dados.documento
-      });
-      
-      if (existente) {
-        return res.status(400).json({ 
-          erro: "Cliente já cadastrado com este documento" 
+
+    try {
+
+        // =============================================
+        // 1. AUTENTICAR BACKEND WIX
+        // =============================================
+
+        const secretRecebido = req.headers["x-clientes-secret"];
+        const secretCorreto = process.env.CLIENTES_API_SECRET;
+
+        if (!secretCorreto || secretRecebido !== secretCorreto) {
+            return res.status(401).json({
+                ok: false,
+                erro: "Não autorizado."
+            });
+        }
+
+        // =============================================
+        // 2. VALIDAR DADOS OBRIGATÓRIOS
+        // =============================================
+
+        const dados = req.body;
+
+        if (!dados || typeof dados !== "object") {
+            return res.status(400).json({
+                ok: false,
+                erro: "Dados do cliente não informados."
+            });
+        }
+
+        const clienteId = String(dados.cliente_id || "").trim();
+
+        const documento = String(dados.documento || "")
+            .replace(/[^a-zA-Z0-9]/g, "")
+            .toUpperCase();
+
+        if (!clienteId || !documento) {
+            return res.status(400).json({
+                ok: false,
+                erro: "Cliente ID e documento são obrigatórios."
+            });
+        }
+
+        // =============================================
+        // 3. VALIDAR AGENTE DA PLATAFORMA
+        // =============================================
+
+        const agenteId = String(
+            process.env.AGENTE_PLATAFORMA_ID || ""
+        ).trim();
+
+        if (!agenteId) {
+            return res.status(500).json({
+                ok: false,
+                erro: "Agente plataforma não configurado."
+            });
+        }
+
+        const agente = await db.collection("agentes").findOne({
+            _id: agenteId,
+            tipo: "plataforma",
+            status: "ativo"
         });
-      }
+
+        if (!agente) {
+            return res.status(500).json({
+                ok: false,
+                erro: "Agente plataforma não encontrado ou inativo."
+            });
+        }
+
+        // =============================================
+        // 4. VALIDAR PERCENTUAL DO AGENTE
+        // =============================================
+
+        if (Number(agente.percentual) !== 80) {
+            return res.status(500).json({
+                ok: false,
+                erro: "Percentual do agente plataforma inválido."
+            });
+        }
+
+        // =============================================
+        // 5. VERIFICAR DOCUMENTO DUPLICADO
+        // =============================================
+
+        const existente = await db.collection("clientes").findOne({
+            documento
+        });
+
+        if (existente) {
+            return res.status(400).json({
+                ok: false,
+                erro: "Cliente já cadastrado com este documento."
+            });
+        }
+
+        // =============================================
+        // 6. MONTAR DOCUMENTO PERMITIDO
+        // =============================================
+
+        const novoCliente = {
+
+            _id: clienteId,
+            cliente_id: clienteId,
+
+            situacao: String(dados.situacao || "").trim(),
+            pagamento_dia: String(dados.pagamento_dia || "").trim(),
+            pagamento_status: String(dados.pagamento_status || "").trim(),
+
+            nivel: dados.nivel || 1,
+
+            documento,
+
+            razao: String(dados.razao || "").trim(),
+            creci: String(dados.creci || "").trim(),
+            tipocreci: dados.tipocreci || "",
+            estadocreci: String(dados.estadocreci || "").trim(),
+            tipo: String(dados.tipo || "").trim(),
+
+            logradouro: String(dados.logradouro || "").trim(),
+            numero: String(dados.numero || "").trim(),
+            complemento: String(dados.complemento || "").trim(),
+            bairro: String(dados.bairro || "").trim(),
+            cep: String(dados.cep || "").trim(),
+            municipio: String(dados.municipio || "").trim(),
+            uf: String(dados.uf || "").trim(),
+
+            fone1: String(dados.fone1 || "").trim(),
+            fone2: String(dados.fone2 || "").trim(),
+
+            email: String(dados.email || "").trim(),
+
+            responsavel: String(dados.responsavel || "").trim(),
+            cpfresp: String(dados.cpfresp || "").replace(/\D/g, ""),
+            emailresp: String(dados.emailresp || "").trim(),
+            funcao: String(dados.funcao || "").trim(),
+
+            fone1resp: String(dados.fone1resp || "").trim(),
+            fone2resp: String(dados.fone2resp || "").trim(),
+
+            obspj: String(dados.obsPJ || "").trim(),
+
+            codigo: String(dados.codigo || "").trim(),
+            natureza: String(dados.natureza || "").trim(),
+
+            logo: dados.logo || {},
+
+            // =========================================
+            // ORIGEM DO CADASTRO - DEFINIDA NO RENDER
+            // =========================================
+
+            agente_id: agente._id,
+            agente_tipo: "plataforma",
+            agente_percentual: 80,
+
+            criadoEm: new Date(),
+            atualizadoEm: new Date()
+        };
+
+        // =============================================
+        // 7. GRAVAR NO MONGODB
+        // =============================================
+
+        const resultado = await db.collection("clientes").insertOne(
+            novoCliente
+        );
+
+        return res.status(201).json({
+
+            sucesso: true,
+            ok: true,
+
+            _id: resultado.insertedId,
+
+            agente_id: agente._id,
+            agente_tipo: "plataforma",
+            agente_percentual: 80
+
+        });
+
+    } catch (err) {
+
+        // =============================================
+        // 8. TRATAR DUPLICIDADE
+        // =============================================
+
+        if (err.code === 11000) {
+
+            const campo = Object.keys(err.keyValue || {})[0];
+
+            return res.status(400).json({
+                ok: false,
+                erro: `Já existe um cliente com este ${campo || "identificador"}.`
+            });
+        }
+
+        console.error("Erro ao criar cliente:", err);
+
+        return res.status(500).json({
+            ok: false,
+            erro: "Erro ao criar cliente."
+        });
     }
-    
-    dados.criadoEm = new Date();
-    const resultado = await db.collection("clientes").insertOne(dados);
-    
-    res.json({ 
-      sucesso: true, 
-      _id: resultado.insertedId 
-    });
-    
-  } catch (err) {
-    // ✅ PROTEÇÃO EXTRA - se índice MongoDB bloquear
-    if (err.code === 11000) {
-      const campo = Object.keys(err.keyValue)[0];
-      return res.status(400).json({ 
-        erro: `Já existe um cliente com este ${campo}`
-      });
-    }
-    
-    console.error("❌ Erro ao criar cliente:", err);
-    res.status(500).json({ erro: "Erro ao criar cliente" });
-  }
+
 });
+
+
 
 // PUT - Atualizar cliente
 app.put("/clientes/:id", async (req, res) => {
