@@ -604,6 +604,8 @@ app.post("/agentes", async (req, res) => {
 
             nome: nomeFormatado,
 
+            tipo: "parceiro",
+
             documento: documentoFormatado,
 
             cep: cepFormatado,
