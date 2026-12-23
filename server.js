@@ -132,44 +132,42 @@ async function conectarBanco() {
 
     
     // =============================================
-    // COLEÇÃO DE RECUPERAÇÃO DOS AGENTES
-    // =============================================
+// COLEÇÃO DE RECUPERAÇÃO DOS AGENTES
+// =============================================
 
-    const recuperacaoAgentesCollection = db.collection(
-        "recuperacao_agentes"
-    );
+const colecoesAgentes = await db.listCollections(
+    { name: "recuperacao_agentes" },
+    { nameOnly: true }
+).toArray();
 
-    const colecoesAgentes = await db.listCollections(
-        { name: "recuperacao_agentes" },
-        { nameOnly: true }
-    ).toArray();
+if (colecoesAgentes.length === 0) {
+    await db.createCollection("recuperacao_agentes");
+    console.log("✅ Coleção recuperacao_agentes criada.");
+}
 
-    if (colecoesAgentes.length === 0) {
-        await db.createCollection("recuperacao_agentes");
-        console.log("✅ Coleção recuperacao_agentes criada.");
+const recuperacaoAgentesCollection = db.collection(
+    "recuperacao_agentes"
+);
+
+// Índice único por e-mail, sem cliente_id
+await recuperacaoAgentesCollection.createIndex(
+    { email: 1 },
+    {
+        unique: true,
+        name: "recuperacao_agentes_email_unique"
     }
+);
 
-    // Índice único por e-mail, sem cliente_id
-    await recuperacaoAgentesCollection.createIndex(
-        { email: 1 },
-        {
-            unique: true,
-            name: "recuperacao_agentes_email_unique"
-        }
-    );
+// Limpeza automática dos registros expirados
+await recuperacaoAgentesCollection.createIndex(
+    { limpezaEm: 1 },
+    {
+        expireAfterSeconds: 0,
+        name: "recuperacao_agentes_ttl"
+    }
+);
 
-    // Limpeza automática dos registros expirados
-    await recuperacaoAgentesCollection.createIndex(
-        { limpezaEm: 1 },
-        {
-            expireAfterSeconds: 0,
-            name: "recuperacao_agentes_ttl"
-        }
-    );
-
-    console.log("✅ Coleção recuperacao_agentes preparada.");
-
-
+console.log("✅ Coleção recuperacao_agentes preparada.");
 
 
 // =====================================================
@@ -670,6 +668,10 @@ app.post("/agentes", async (req, res) => {
             tipo: "parceiro",
 
             documento: documentoFormatado,
+
+	    creci: String(creci || "").trim(),
+
+	    estado: String(estado || "").trim().toUpperCase(),
 
             cep: cepFormatado,
 
