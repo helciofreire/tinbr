@@ -1057,6 +1057,129 @@ app.post("/agentes/login", async (req, res) => {
 });
 
 
+ // =====================================================
+ // CONSULTAR CADASTRO DO AGENTE LOGADO
+ // POST /agentes/consultar-cadastro
+ // =====================================================
+
+app.post("/agentes/consultar-cadastro", async (req, res) => {
+
+    try {
+
+        // 1. AUTENTICAR WIX -> RENDER
+
+        if (!validarSecretAgentes(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const db = req.app.locals.db;
+
+        // 2. RECEBER DADOS
+
+        const agenteId = String(req.body?.agente_id || "").trim();
+        const tokenSessao = String(req.body?.tokenSessao || "").trim();
+
+        if (!agenteId || !tokenSessao) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Identificação da sessão não informada."
+            });
+        }
+
+        // 3. VALIDAR TOKEN
+
+        const tokenHash = gerarHashSessaoAgente(tokenSessao);
+
+        const agora = new Date();
+
+        const sessaoAgente = await db.collection("sessoes_agentes").findOne({
+            agente_id: agenteId,
+            tokenHash,
+            revogado: false,
+            expiracao: { $gt: agora }
+        });
+
+        if (!sessaoAgente) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Sessão inválida ou expirada."
+            });
+        }
+
+        // 4. BUSCAR CADASTRO DO PRÓPRIO AGENTE
+
+        const agente = await db.collection("agentes").findOne(
+            { _id: agenteId },
+            {
+                projection: {
+                    _id: 1,
+                    nome: 1,
+                    documento: 1,
+                    creci: 1,
+                    estado: 1,
+                    cep: 1,
+                    logradouro: 1,
+                    numero: 1,
+                    complemento: 1,
+                    bairro: 1,
+                    municipio: 1,
+                    uf: 1,
+                    email: 1,
+                    fone1: 1,
+                    fone2: 1,
+                    obs: 1,
+                    status: 1
+                }
+            }
+        );
+
+        if (!agente) {
+            return res.status(404).json({
+                ok: false,
+                mensagem: "Cadastro do agente não encontrado."
+            });
+        }
+
+        // 5. RETORNAR DADOS CADASTRAIS
+
+        return res.json({
+            ok: true,
+            agente: {
+                nome: agente.nome || "",
+                documento: agente.documento || "",
+                creci: agente.creci || "",
+                estado: agente.estado || "",
+                cep: agente.cep || "",
+                logradouro: agente.logradouro || "",
+                numero: agente.numero || "",
+                complemento: agente.complemento || "",
+                bairro: agente.bairro || "",
+                municipio: agente.municipio || "",
+                uf: agente.uf || "",
+                email: agente.email || "",
+                fone1: agente.fone1 || "",
+                fone2: agente.fone2 || "",
+                obs: agente.obs || "",
+                status: agente.status || ""
+            }
+        });
+
+    } catch (erro) {
+
+        console.error("❌ ERRO CONSULTAR CADASTRO AGENTE:", erro);
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao consultar cadastro do agente."
+        });
+
+    }
+
+});
+
 // =====================================================
 // 1. BUSCAR AGENTE PELO E-MAIL
 // POST /recuperacao/agentes/buscar
