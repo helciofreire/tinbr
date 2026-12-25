@@ -911,17 +911,7 @@ app.post("/agentes/login", async (req, res) => {
             });
         }
 
-        // 4. VALIDAR STATUS
-
-        if (agente.status !== "ativo") {
-            return res.json({
-                ok: false,
-                status: agente.status,
-                mensagem: agente.status === "pendente"
-                    ? "Seu cadastro está aguardando aprovação."
-                    : "Seu cadastro está bloqueado."
-            });
-        }
+        
 
         // 5. VALIDAR TIPO
 
@@ -990,6 +980,8 @@ app.post("/agentes/login", async (req, res) => {
             nome: agente.nome,
 
             tipo: agente.tipo,
+
+            status: agente.status,
 
             tokenSessao,
 
@@ -3422,9 +3414,10 @@ app.get("/clientes/:id", async (req, res) => {
 
 
 
-// =====================================================
-// POST - ADICIONAR NOVO CLIENTE
-// =====================================================
+
+ // =====================================================
+ // POST - ADICIONAR NOVO CLIENTE
+ // =====================================================
 
 app.post("/clientes", async (req, res) => {
 
@@ -3471,46 +3464,96 @@ app.post("/clientes", async (req, res) => {
         }
 
         // =============================================
-        // 3. VALIDAR AGENTE DA PLATAFORMA
+        // 3. IDENTIFICAR AGENTE DE ORIGEM
         // =============================================
 
-        const agenteId = String(
-            process.env.AGENTE_PLATAFORMA_ID || ""
-        ).trim();
+        let agenteId;
+        let agenteWalletId;
+        let agenteTipo;
+        let agentePercentual;
 
-        if (!agenteId) {
-            return res.status(500).json({
-                ok: false,
-                erro: "Agente plataforma não configurado."
+        const origem = String(dados.agente_tipo || "").trim();
+
+        if (origem === "parceiro") {
+
+            // =========================================
+            // CADASTRO ORIGINADO POR PARCEIRO
+            // =========================================
+
+            agenteId = String(dados.agente_id || "").trim();
+
+            if (!agenteId) {
+                return res.status(400).json({
+                    ok: false,
+                    erro: "Identificação do parceiro não informada."
+                });
+            }
+
+            // BUSCAR PARCEIRO NO MONGODB
+
+            const agente = await db.collection("agentes").findOne({
+                _id: agenteId,
+                tipo: "parceiro",
+                status: "ativo"
             });
+
+            if (!agente) {
+                return res.status(400).json({
+                    ok: false,
+                    erro: "Parceiro não encontrado ou inativo."
+                });
+            }
+
+            // RECUPERAR WALLET DO PARCEIRO
+
+            // ATENÇÃO: se walletId estiver criptografado,
+            // utilizar aqui a função de descriptografia.
+
+            agenteWalletId = descriptografarAgente(agente.walletId);
+
+            if (!agenteWalletId) {
+                return res.status(400).json({
+                    ok: false,
+                    erro: "Wallet do parceiro não encontrada."
+                });
+            }
+
+            agenteTipo = "parceiro";
+            agentePercentual = 30;
+
+        } else if (origem === "plataforma") {
+
+            // =========================================
+            // CADASTRO ORIGINADO PELA PLATAFORMA
+            // =========================================
+
+            agenteId = String(dados.agente_id || "").trim();
+
+            agenteWalletId = String(
+                dados.agente_wallet_id || ""
+            ).trim();
+
+            if (!agenteId || !agenteWalletId) {
+                return res.status(400).json({
+                    ok: false,
+                    erro: "Dados do agente plataforma incompletos."
+                });
+            }
+
+            agenteTipo = "plataforma";
+            agentePercentual = 80;
+
+        } else {
+
+            return res.status(400).json({
+                ok: false,
+                erro: "Origem do cadastro inválida."
+            });
+
         }
 
-        const agente = await db.collection("agentes").findOne({
-            _id: agenteId,
-            tipo: "plataforma",
-            status: "ativo"
-        });
-
-        if (!agente) {
-            return res.status(500).json({
-                ok: false,
-                erro: "Agente plataforma não encontrado ou inativo."
-            });
-        }
-
         // =============================================
-        // 4. VALIDAR PERCENTUAL DO AGENTE
-        // =============================================
-
-        if (Number(agente.percentual) !== 80) {
-            return res.status(500).json({
-                ok: false,
-                erro: "Percentual do agente plataforma inválido."
-            });
-        }
-
-        // =============================================
-        // 5. VERIFICAR DOCUMENTO DUPLICADO
+        // 4. VERIFICAR DOCUMENTO DUPLICADO
         // =============================================
 
         const existente = await db.collection("clientes").findOne({
@@ -3525,7 +3568,7 @@ app.post("/clientes", async (req, res) => {
         }
 
         // =============================================
-        // 6. MONTAR DOCUMENTO PERMITIDO
+        // 5. MONTAR DOCUMENTO PERMITIDO
         // =============================================
 
         const novoCliente = {
@@ -3576,19 +3619,20 @@ app.post("/clientes", async (req, res) => {
             logo: dados.logo || {},
 
             // =========================================
-            // ORIGEM DO CADASTRO - DEFINIDA NO RENDER
+            // ORIGEM DO CADASTRO
             // =========================================
 
-            agente_id: agente._id,
-            agente_tipo: "plataforma",
-            agente_percentual: 80,
+            agente_id: agenteId,
+            agente_wallet_id: agenteWalletId,
+            agente_tipo: agenteTipo,
+            agente_percentual: agentePercentual,
 
             criadoEm: new Date(),
             atualizadoEm: new Date()
         };
 
         // =============================================
-        // 7. GRAVAR NO MONGODB
+        // 6. GRAVAR NO MONGODB
         // =============================================
 
         const resultado = await db.collection("clientes").insertOne(
@@ -3602,16 +3646,16 @@ app.post("/clientes", async (req, res) => {
 
             _id: resultado.insertedId,
 
-            agente_id: agente._id,
-            agente_tipo: "plataforma",
-            agente_percentual: 80
+            agente_id: agenteId,
+            agente_tipo: agenteTipo,
+            agente_percentual: agentePercentual
 
         });
 
     } catch (err) {
 
         // =============================================
-        // 8. TRATAR DUPLICIDADE
+        // 7. TRATAR DUPLICIDADE
         // =============================================
 
         if (err.code === 11000) {
@@ -3633,6 +3677,7 @@ app.post("/clientes", async (req, res) => {
     }
 
 });
+
 
 
 
