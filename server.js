@@ -767,18 +767,18 @@ app.post("/agentes", async (req, res) => {
 });
 
 
-
-
-// =====================================================
-// CONSULTAR AGENTE PARA LOGIN
-// POST /agentes/consultar-login
-// =====================================================
+ // =====================================================
+ // CONSULTAR AGENTE PARA LOGIN
+ // POST /agentes/consultar-login
+ // =====================================================
 
 app.post("/agentes/consultar-login", async (req, res) => {
 
     try {
 
+        // =================================================
         // 1. AUTENTICAR WIX -> RENDER
+        // =================================================
 
         if (!validarSecretAgentes(req)) {
             return res.status(401).json({
@@ -789,7 +789,9 @@ app.post("/agentes/consultar-login", async (req, res) => {
 
         const db = req.app.locals.db;
 
+        // =================================================
         // 2. RECEBER E-MAIL
+        // =================================================
 
         const email = normalizarEmailAgente(req.body?.email);
 
@@ -800,51 +802,69 @@ app.post("/agentes/consultar-login", async (req, res) => {
             });
         }
 
+        // =================================================
         // 3. CONSULTAR AGENTE
-        // SOMENTE STATUS, SEM CAMPO ATIVO
+        // =================================================
 
         const agente = await db.collection("agentes").findOne(
             { email },
             {
                 projection: {
                     _id: 1,
-                    status: 1
+                    status: 1,
+                    tipo: 1
                 }
             }
         );
 
-        // 4. NÃO ENCONTRADO
+        // =================================================
+        // 4. AGENTE NÃO ENCONTRADO
+        // =================================================
 
         if (!agente) {
             return res.json({
                 ok: false,
                 encontrado: false,
+                permitido: false,
                 mensagem: "E-mail não encontrado."
             });
         }
 
-        // 5. VERIFICAR STATUS
+        // =================================================
+        // 5. VALIDAR TIPO
+        // =================================================
 
-        if (agente.status !== "ativo") {
-
+        if (!["parceiro", "plataforma"].includes(agente.tipo)) {
             return res.json({
                 ok: true,
                 encontrado: true,
-                status: agente.status,
                 permitido: false,
-                mensagem: agente.status === "pendente"
-                    ? "Cadastro aguardando aprovação."
-                    : "Cadastro bloqueado."
+                mensagem: "Tipo de agente não configurado."
             });
         }
 
-        // 6. AGENTE LIBERADO
+        // =================================================
+        // 6. VALIDAR STATUS CADASTRAL
+        // =================================================
+
+        if (!["ativo", "pendente", "bloqueado"].includes(agente.status)) {
+            return res.json({
+                ok: true,
+                encontrado: true,
+                permitido: false,
+                mensagem: "Status do cadastro não reconhecido."
+            });
+        }
+
+        // =================================================
+        // 7. LIBERAR CONSULTA
+        // =================================================
 
         return res.json({
             ok: true,
             encontrado: true,
-            status: agente.status,
             permitido: true,
+            status: agente.status,
             mensagem: "Agente localizado."
         });
 
@@ -863,19 +883,18 @@ app.post("/agentes/consultar-login", async (req, res) => {
 
 
 
-
-
-
-// =====================================================
-// LOGIN AGENTE
-// POST /agentes/login
-// =====================================================
+ // =====================================================
+ // LOGIN AGENTE
+ // POST /agentes/login
+ // =====================================================
 
 app.post("/agentes/login", async (req, res) => {
 
     try {
 
+        // =================================================
         // 1. AUTENTICAR WIX -> RENDER
+        // =================================================
 
         if (!validarSecretAgentes(req)) {
             return res.status(401).json({
@@ -886,7 +905,9 @@ app.post("/agentes/login", async (req, res) => {
 
         const db = req.app.locals.db;
 
+        // =================================================
         // 2. RECEBER DADOS
+        // =================================================
 
         const email = normalizarEmailAgente(req.body?.email);
         const senha = String(req.body?.senha || "");
@@ -898,7 +919,9 @@ app.post("/agentes/login", async (req, res) => {
             });
         }
 
+        // =================================================
         // 3. BUSCAR AGENTE
+        // =================================================
 
         const agente = await db.collection("agentes").findOne({
             email
@@ -911,9 +934,9 @@ app.post("/agentes/login", async (req, res) => {
             });
         }
 
-        
-
-        // 5. VALIDAR TIPO
+        // =================================================
+        // 4. VALIDAR TIPO
+        // =================================================
 
         if (!["parceiro", "plataforma"].includes(agente.tipo)) {
             return res.status(403).json({
@@ -922,7 +945,29 @@ app.post("/agentes/login", async (req, res) => {
             });
         }
 
+        // =================================================
+        // 5. VALIDAR STATUS
+        // =================================================
+
+        if (agente.status === "bloqueado") {
+            return res.json({
+                ok: false,
+                status: agente.status,
+                mensagem: "Seu cadastro está bloqueado."
+            });
+        }
+
+        if (!["ativo", "pendente"].includes(agente.status)) {
+            return res.json({
+                ok: false,
+                status: agente.status,
+                mensagem: "Status do cadastro não reconhecido."
+            });
+        }
+
+        // =================================================
         // 6. VALIDAR SENHA
+        // =================================================
 
         const senhaCorreta = await bcrypt.compare(
             senha,
@@ -936,7 +981,9 @@ app.post("/agentes/login", async (req, res) => {
             });
         }
 
+        // =================================================
         // 7. GERAR TOKEN DE SESSÃO
+        // =================================================
 
         const tokenSessao = randomBytes(32).toString("hex");
 
@@ -948,7 +995,9 @@ app.post("/agentes/login", async (req, res) => {
             agora.getTime() + TEMPO_SESSAO_AGENTE
         );
 
+        // =================================================
         // 8. REGISTRAR SESSÃO NO MONGODB
+        // =================================================
 
         await db.collection("sessoes_agentes").insertOne({
 
@@ -964,11 +1013,14 @@ app.post("/agentes/login", async (req, res) => {
 
         });
 
+        // =================================================
         // 9. RETORNAR DADOS DO LOGIN
+        // =================================================
 
         console.log("LOGIN AGENTE AUTORIZADO:", {
             agente_id: agente._id,
-            tipo: agente.tipo
+            tipo: agente.tipo,
+            status: agente.status
         });
 
         return res.json({
@@ -993,7 +1045,7 @@ app.post("/agentes/login", async (req, res) => {
 
     } catch (erro) {
 
-        console.error("ERRO LOGIN AGENTE:", erro.message);
+        console.error("❌ ERRO LOGIN AGENTE:", erro);
 
         return res.status(500).json({
             ok: false,
@@ -1003,6 +1055,7 @@ app.post("/agentes/login", async (req, res) => {
     }
 
 });
+
 
 // =====================================================
 // 1. BUSCAR AGENTE PELO E-MAIL
