@@ -2225,23 +2225,27 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
 
         }
 
-        if (!/^\d{10,11}$/.test(fone1)) {
+        // ---------------------------------------------
+// VALIDAR TELEFONES COM CÓDIGO DO BRASIL
+// ---------------------------------------------
 
-            return res.status(400).json({
-                ok: false,
-                mensagem: "Telefone principal inválido."
-            });
+if (!/^55\d{10,11}$/.test(fone1)) {
 
-        }
+    return res.status(400).json({
+        ok: false,
+        mensagem: "Telefone principal inválido. Informe o código 55, DDD e telefone."
+    });
 
-        if (fone2 && !/^\d{10,11}$/.test(fone2)) {
+}
 
-            return res.status(400).json({
-                ok: false,
-                mensagem: "Telefone secundário inválido."
-            });
+if (fone2 && !/^55\d{10,11}$/.test(fone2)) {
 
-        }
+    return res.status(400).json({
+        ok: false,
+        mensagem: "Telefone secundário inválido."
+    });
+
+}
 
         if (uf && !/^[A-Z]{2}$/.test(uf)) {
 
