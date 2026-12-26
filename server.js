@@ -1180,6 +1180,110 @@ app.post("/agentes/consultar-cadastro", async (req, res) => {
 
 });
 
+
+// =====================================================
+// VERIFICAR SE E-MAIL JÁ ESTÁ CADASTRADO EM AGENTES
+// POST /agentes/verificar-email
+// =====================================================
+
+app.post("/agentes/verificar-email", async (req, res) => {
+
+    try {
+
+        // ---------------------------------------------
+        // 1. VALIDAR SECRET
+        // ---------------------------------------------
+
+        if (!validarSecretAgentes(req)) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+        }
+
+        const agenteId = String(req.body.agente_id || "").trim();
+
+        const tokenSessao = String(req.body.tokenSessao || "").trim();
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        if (!agenteId || !tokenSessao || !email) {
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe os dados necessários."
+            });
+        }
+
+        // ---------------------------------------------
+        // 2. VALIDAR SESSÃO DO AGENTE
+        // ---------------------------------------------
+
+        const tokenHash = gerarHashSessaoAgente(tokenSessao);
+
+        const sessaoAgente = await db
+            .collection("sessoes_agentes")
+            .findOne({
+                agente_id: agenteId,
+                tokenHash,
+                revogado: false,
+                expiracao: { $gt: new Date() }
+            });
+
+        if (!sessaoAgente) {
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Sessão inválida ou expirada."
+            });
+        }
+
+        // ---------------------------------------------
+        // 3. VERIFICAR OUTRO AGENTE COM O MESMO E-MAIL
+        // ---------------------------------------------
+
+        const agenteExistente = await db
+            .collection("agentes")
+            .findOne({
+                email,
+                _id: { $ne: agenteId }
+            });
+
+        if (agenteExistente) {
+            return res.json({
+                ok: true,
+                disponivel: false,
+                mensagem: "Este e-mail já está cadastrado."
+            });
+        }
+
+        // ---------------------------------------------
+        // 4. E-MAIL DISPONÍVEL
+        // ---------------------------------------------
+
+        return res.json({
+            ok: true,
+            disponivel: true,
+            mensagem: "E-mail disponível."
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /agentes/verificar-email:",
+            erro
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao verificar e-mail."
+        });
+    }
+
+});
+
+
+
 // =====================================================
 // 1. BUSCAR AGENTE PELO E-MAIL
 // POST /recuperacao/agentes/buscar
@@ -1257,6 +1361,8 @@ app.post("/recuperacao/agentes/buscar", async (req, res) => {
         });
     }
 });
+
+
 
 
 // =====================================================
