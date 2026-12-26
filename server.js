@@ -1283,6 +1283,108 @@ app.post("/agentes/verificar-email", async (req, res) => {
 });
 
 
+// =====================================================
+// VERIFICAR E-MAIL DISPONÍVEL PARA NOVO CADASTRO
+// POST /agentes/verificar-email-cadastro
+// =====================================================
+
+app.post("/agentes/verificar-email-cadastro", async (req, res) => {
+
+    try {
+
+        // ---------------------------------------------
+        // 1. VALIDAR SECRET WIX -> RENDER
+        // ---------------------------------------------
+
+        if (!validarSecretAgentes(req)) {
+
+            return res.status(401).json({
+                ok: false,
+                mensagem: "Não autorizado."
+            });
+
+        }
+
+        // ---------------------------------------------
+        // 2. CAPTURAR E NORMALIZAR E-MAIL
+        // ---------------------------------------------
+
+        const email = normalizarEmailAgente(
+            req.body.email
+        );
+
+        if (!email) {
+
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Informe o e-mail."
+            });
+
+        }
+
+        // ---------------------------------------------
+        // 3. VALIDAR FORMATO
+        // ---------------------------------------------
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+
+            return res.status(400).json({
+                ok: false,
+                mensagem: "E-mail inválido."
+            });
+
+        }
+
+        // ---------------------------------------------
+        // 4. CONSULTAR COLEÇÃO AGENTES
+        // ---------------------------------------------
+
+        const agenteExistente = await db
+            .collection("agentes")
+            .findOne({
+                email
+            });
+
+        // ---------------------------------------------
+        // 5. E-MAIL JÁ CADASTRADO
+        // ---------------------------------------------
+
+        if (agenteExistente) {
+
+            return res.json({
+                ok: true,
+                disponivel: false,
+                mensagem: "Este e-mail já está cadastrado."
+            });
+
+        }
+
+        // ---------------------------------------------
+        // 6. E-MAIL DISPONÍVEL
+        // ---------------------------------------------
+
+        return res.json({
+            ok: true,
+            disponivel: true,
+            mensagem: "E-mail disponível."
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "❌ ERRO /agentes/verificar-email-cadastro:",
+            erro
+        );
+
+        return res.status(500).json({
+            ok: false,
+            mensagem: "Erro ao verificar e-mail."
+        });
+
+    }
+
+});
+
 
 // =====================================================
 // 1. BUSCAR AGENTE PELO E-MAIL
