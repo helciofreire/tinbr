@@ -1955,7 +1955,8 @@ app.post("/agentes/consultar-id", async (req, res) => {
 
 
 
-// =====================================================
+
+ // =====================================================
 // ATUALIZAR DADOS CADASTRAIS DO AGENTE
 // POST /agentes/atualizar-dados
 // =====================================================
@@ -1964,23 +1965,43 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
 
     try {
 
+        // ---------------------------------------------
         // 1. AUTENTICAR WIX -> RENDER
+        // ---------------------------------------------
 
         if (!validarSecretAgentes(req)) {
+
             return res.status(401).json({
                 ok: false,
                 mensagem: "Não autorizado."
             });
+
         }
 
         const db = req.app.locals.db;
 
-        const agenteId = String(req.body?.agente_id || "").trim();
-        const token = String(req.body?.token || "").trim();
+        const agenteId = String(
+            req.body?.agente_id || ""
+        ).trim();
+
+        const token = String(
+            req.body?.token || ""
+        ).trim();
 
         const dadosRecebidos = req.body?.dados || {};
 
+        if (!agenteId || !token) {
+
+            return res.status(400).json({
+                ok: false,
+                mensagem: "Identificação ou sessão não informada."
+            });
+
+        }
+
+        // ---------------------------------------------
         // 2. VALIDAR SESSÃO
+        // ---------------------------------------------
 
         const agente = await validarSessaoAgente(
             db,
@@ -1989,15 +2010,34 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
         );
 
         if (!agente) {
+
             return res.status(401).json({
                 ok: false,
                 mensagem: "Sessão inválida ou expirada. Faça login novamente."
             });
+
         }
 
-        // 3. NORMALIZAR CAMPOS AUTORIZADOS
+        // ---------------------------------------------
+        // 3. VALIDAR STATUS
+        // ---------------------------------------------
 
-        const cep = limparDocumentoAgente(dadosRecebidos.cep);
+        if (!["ativo", "pendente"].includes(agente.status)) {
+
+            return res.status(403).json({
+                ok: false,
+                mensagem: "Seu cadastro não permite atualizações."
+            });
+
+        }
+
+        // ---------------------------------------------
+        // 4. NORMALIZAR CAMPOS AUTORIZADOS
+        // ---------------------------------------------
+
+        const cep = limparDocumentoAgente(
+            dadosRecebidos.cep
+        );
 
         const logradouro = String(
             dadosRecebidos.logradouro || ""
@@ -2035,65 +2075,87 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
             dadosRecebidos.fone2
         );
 
-        // 4. VALIDAR CAMPOS OBRIGATÓRIOS
+        // ---------------------------------------------
+        // 5. VALIDAR CAMPOS OBRIGATÓRIOS
+        // ---------------------------------------------
 
         if (!email || !cep || !fone1) {
+
             return res.status(400).json({
                 ok: false,
                 mensagem: "CEP, e-mail e telefone principal são obrigatórios."
             });
+
         }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+
             return res.status(400).json({
                 ok: false,
                 mensagem: "E-mail inválido."
             });
+
         }
 
         if (cep.length !== 8) {
+
             return res.status(400).json({
                 ok: false,
                 mensagem: "CEP inválido."
             });
+
         }
 
         if (!/^\d{10,11}$/.test(fone1)) {
+
             return res.status(400).json({
                 ok: false,
                 mensagem: "Telefone principal inválido."
             });
+
         }
 
         if (fone2 && !/^\d{10,11}$/.test(fone2)) {
+
             return res.status(400).json({
                 ok: false,
                 mensagem: "Telefone secundário inválido."
             });
+
         }
 
         if (uf && !/^[A-Z]{2}$/.test(uf)) {
+
             return res.status(400).json({
                 ok: false,
                 mensagem: "UF inválida."
             });
+
         }
 
-        // 5. VERIFICAR SE O E-MAIL JÁ PERTENCE A OUTRO AGENTE
+        // ---------------------------------------------
+        // 6. VERIFICAR E-MAIL DE OUTRO AGENTE
+        // ---------------------------------------------
 
-        const emailExistente = await db.collection("agentes").findOne({
-            email,
-            _id: { $ne: agenteId }
-        });
+        const emailExistente = await db
+            .collection("agentes")
+            .findOne({
+                email,
+                _id: { $ne: agenteId }
+            });
 
         if (emailExistente) {
+
             return res.status(409).json({
                 ok: false,
                 mensagem: "Este e-mail já está cadastrado para outro agente."
             });
+
         }
 
-        // 6. MONTAR ATUALIZAÇÃO COM CAMPOS PERMITIDOS
+        // ---------------------------------------------
+        // 7. MONTAR ATUALIZAÇÃO
+        // ---------------------------------------------
 
         const dadosAtualizacao = {
 
@@ -2112,29 +2174,39 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
 
         };
 
-        // 7. ATUALIZAR SOMENTE O AGENTE AUTENTICADO E ATIVO
+        // ---------------------------------------------
+        // 8. ATUALIZAR AGENTE AUTENTICADO
+        // ---------------------------------------------
 
-        const resultado = await db.collection("agentes").updateOne(
-            {
-                _id: agenteId,
-                status: "ativo"
-            },
-            {
-                $set: dadosAtualizacao
-            }
-        );
+        const resultado = await db
+            .collection("agentes")
+            .updateOne(
+                {
+                    _id: agenteId,
+                    status: { $in: ["ativo", "pendente"] }
+                },
+                {
+                    $set: dadosAtualizacao
+                }
+            );
 
         if (resultado.matchedCount !== 1) {
+
             return res.status(404).json({
                 ok: false,
                 mensagem: "Agente não encontrado ou sem autorização."
             });
+
         }
 
-        // 8. RETORNAR SUCESSO
+        // ---------------------------------------------
+        // 9. RETORNAR SUCESSO
+        // ---------------------------------------------
 
-        console.log("DADOS DO AGENTE ATUALIZADOS:", {
-            agente_id: agenteId
+        console.log("✅ DADOS DO AGENTE ATUALIZADOS:", {
+            agente_id: agenteId,
+            email: email,
+            status: agente.status
         });
 
         return res.json({
@@ -2147,14 +2219,23 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
 
     } catch (erro) {
 
+        // ---------------------------------------------
+        // 10. TRATAR E-MAIL DUPLICADO
+        // ---------------------------------------------
+
         if (erro.code === 11000) {
+
             return res.status(409).json({
                 ok: false,
-                mensagem: "E-mail já cadastrado."
+                mensagem: "Este e-mail já está cadastrado para outro agente."
             });
+
         }
 
-        console.error("ERRO ATUALIZAR AGENTE:", erro.message);
+        console.error(
+            "❌ ERRO ATUALIZAR AGENTE:",
+            erro
+        );
 
         return res.status(500).json({
             ok: false,
@@ -2164,6 +2245,7 @@ app.post("/agentes/atualizar-dados", async (req, res) => {
     }
 
 });
+
 
 
 
