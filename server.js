@@ -453,16 +453,29 @@ function gerarHashSessaoAgente(token) {
 // VALIDAR TOKEN E IDENTIDADE DO AGENTE
 // =====================================================
 
+
 async function validarSessaoAgente(db, agenteId, token) {
 
     const id = String(agenteId || "").trim();
     const tokenRecebido = String(token || "").trim();
 
+    // ---------------------------------------------
+    // 1. VALIDAR IDENTIFICAÇÃO E TOKEN
+    // ---------------------------------------------
+
     if (!id || !/^[a-f0-9]{64}$/i.test(tokenRecebido)) {
         return null;
     }
 
+    // ---------------------------------------------
+    // 2. GERAR HASH DO TOKEN
+    // ---------------------------------------------
+
     const tokenHash = gerarHashSessaoAgente(tokenRecebido);
+
+    // ---------------------------------------------
+    // 3. LOCALIZAR SESSÃO VÁLIDA
+    // ---------------------------------------------
 
     const sessao = await db.collection("sessoes_agentes").findOne({
         agente_id: id,
@@ -475,9 +488,13 @@ async function validarSessaoAgente(db, agenteId, token) {
         return null;
     }
 
+    // ---------------------------------------------
+    // 4. LOCALIZAR AGENTE AUTORIZADO
+    // ---------------------------------------------
+
     const agente = await db.collection("agentes").findOne({
         _id: id,
-        status: "ativo"
+        status: { $in: ["ativo", "pendente"] }
     });
 
     if (!agente) {
