@@ -3953,7 +3953,11 @@ app.post("/clientes", async (req, res) => {
         // 3. GERAR IDENTIFICADOR DO NOVO CLIENTE
         // =============================================
 
-        const clienteId = await gerarId();
+        const clienteId = String(await gerarId() || "").trim();
+
+        if (!clienteId) {
+        throw new Error("Não foi possível gerar o identificador do cliente.");
+        }
 
         // =============================================
         // 4. IDENTIFICAR AGENTE DE ORIGEM
