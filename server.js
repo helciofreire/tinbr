@@ -4148,7 +4148,9 @@ app.post("/clientes", async (req, res) => {
             // =========================================
 
             agente_id: agenteId,
-            agente_wallet_id: agenteWalletId,
+            agente_wallet_id: criptografarAgente(
+            agenteWalletId
+            ),
             agente_tipo: agenteTipo,
             agente_percentual: agentePercentual,
 
