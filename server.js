@@ -5066,19 +5066,36 @@ app.post("/users", async (req, res) => {
       mensagem: "Usuário criado com sucesso"
     });
     
-  } catch (err) {
-    // ✅ PROTEÇÃO EXTRA - se índice MongoDB bloquear
+  
+} catch (err) {
+
+    console.error("====================================");
+    console.error("❌ ERRO AO CRIAR USUÁRIO");
+    console.error("Mensagem:", err.message);
+    console.error("Código:", err.code);
+    console.error("Nome:", err.name);
+    console.error("Campo duplicado:", err.keyValue || null);
+    console.error("====================================");
+
     if (err.code === 11000) {
-      const campo = Object.keys(err.keyValue)[0];
-      return res.status(400).json({ 
-        erro: `Já existe um usuário com este ${campo} para este cliente`
-      });
+
+        const campo = Object.keys(err.keyValue || {})[0];
+
+        return res.status(400).json({
+            ok: false,
+            codigo: "USUARIO_DUPLICADO",
+            campo: campo || "desconhecido",
+            erro: `Já existe um usuário com este ${campo || "identificador"}.`
+        });
     }
-    
-    console.error("❌ Erro ao criar usuário:", err);
-    res.status(500).json({ erro: "Erro ao criar usuário" });
-  }
-});
+
+    return res.status(500).json({
+        ok: false,
+        erro: "Erro ao criar usuário",
+        detalhe: err.message
+    });
+}
+
 
 // =========================================================
 // PATCH - Atualizar usuário comprador que estava no nível 7
