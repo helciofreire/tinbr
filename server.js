@@ -3902,9 +3902,10 @@ app.get("/clientes/:id", async (req, res) => {
 
 
 
- // =====================================================
- // POST - ADICIONAR NOVO CLIENTE
- // =====================================================
+ 
+// =====================================================
+// POST - ADICIONAR NOVO CLIENTE
+// =====================================================
 
 app.post("/clientes", async (req, res) => {
 
@@ -3937,21 +3938,25 @@ app.post("/clientes", async (req, res) => {
             });
         }
 
-        const clienteId = String(dados.cliente_id || "").trim();
-
         const documento = String(dados.documento || "")
             .replace(/[^a-zA-Z0-9]/g, "")
             .toUpperCase();
 
-        if (!clienteId || !documento) {
+        if (!documento) {
             return res.status(400).json({
                 ok: false,
-                erro: "Cliente ID e documento são obrigatórios."
+                erro: "Documento do cliente é obrigatório."
             });
         }
 
         // =============================================
-        // 3. IDENTIFICAR AGENTE DE ORIGEM
+        // 3. GERAR IDENTIFICADOR DO NOVO CLIENTE
+        // =============================================
+
+        const clienteId = await gerarId();
+
+        // =============================================
+        // 4. IDENTIFICAR AGENTE DE ORIGEM
         // =============================================
 
         let agenteId;
@@ -3963,10 +3968,6 @@ app.post("/clientes", async (req, res) => {
 
         if (origem === "parceiro") {
 
-            // =========================================
-            // CADASTRO ORIGINADO POR PARCEIRO
-            // =========================================
-
             agenteId = String(dados.agente_id || "").trim();
 
             if (!agenteId) {
@@ -3975,8 +3976,6 @@ app.post("/clientes", async (req, res) => {
                     erro: "Identificação do parceiro não informada."
                 });
             }
-
-            // BUSCAR PARCEIRO NO MONGODB
 
             const agente = await db.collection("agentes").findOne({
                 _id: agenteId,
@@ -3991,12 +3990,9 @@ app.post("/clientes", async (req, res) => {
                 });
             }
 
-            // RECUPERAR WALLET DO PARCEIRO
-
-            // ATENÇÃO: se walletId estiver criptografado,
-            // utilizar aqui a função de descriptografia.
-
-            agenteWalletId = descriptografarAgente(agente.walletId);
+            agenteWalletId = descriptografarAgente(
+                agente.walletId
+            );
 
             if (!agenteWalletId) {
                 return res.status(400).json({
@@ -4009,10 +4005,6 @@ app.post("/clientes", async (req, res) => {
             agentePercentual = 30;
 
         } else if (origem === "plataforma") {
-
-            // =========================================
-            // CADASTRO ORIGINADO PELA PLATAFORMA
-            // =========================================
 
             agenteId = String(dados.agente_id || "").trim();
 
@@ -4040,22 +4032,53 @@ app.post("/clientes", async (req, res) => {
         }
 
         // =============================================
-        // 4. VERIFICAR DOCUMENTO DUPLICADO
+        // 5. VERIFICAR DOCUMENTO DUPLICADO
         // =============================================
 
-        const existente = await db.collection("clientes").findOne({
+        const existenteDocumento = await db.collection("clientes").findOne({
             documento
         });
 
-        if (existente) {
+        if (existenteDocumento) {
             return res.status(400).json({
                 ok: false,
+                codigo: "DOCUMENTO_DUPLICADO",
+                campo: "documento",
                 erro: "Cliente já cadastrado com este documento."
             });
         }
 
         // =============================================
-        // 5. MONTAR DOCUMENTO PERMITIDO
+        // 6. VERIFICAR E-MAIL DUPLICADO
+        // =============================================
+
+        const email = String(dados.email || "")
+            .trim()
+            .toLowerCase();
+
+        if (email) {
+
+            const emailRegex = new RegExp(
+                "^" + email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$",
+                "i"
+            );
+
+            const existenteEmail = await db.collection("clientes").findOne({
+                email: emailRegex
+            });
+
+            if (existenteEmail) {
+                return res.status(400).json({
+                    ok: false,
+                    codigo: "EMAIL_CLIENTE_DUPLICADO",
+                    campo: "email",
+                    erro: "Este e-mail já está cadastrado para outro cliente. Informe outro e-mail."
+                });
+            }
+        }
+
+        // =============================================
+        // 7. MONTAR DOCUMENTO PERMITIDO
         // =============================================
 
         const novoCliente = {
@@ -4088,7 +4111,7 @@ app.post("/clientes", async (req, res) => {
             fone1: String(dados.fone1 || "").trim(),
             fone2: String(dados.fone2 || "").trim(),
 
-            email: String(dados.email || "").trim(),
+            email,
 
             responsavel: String(dados.responsavel || "").trim(),
             cpfresp: String(dados.cpfresp || "").replace(/\D/g, ""),
@@ -4119,7 +4142,7 @@ app.post("/clientes", async (req, res) => {
         };
 
         // =============================================
-        // 6. GRAVAR NO MONGODB
+        // 8. GRAVAR NO MONGODB
         // =============================================
 
         const resultado = await db.collection("clientes").insertOne(
@@ -4131,7 +4154,8 @@ app.post("/clientes", async (req, res) => {
             sucesso: true,
             ok: true,
 
-            _id: resultado.insertedId,
+            _id: resultado.insertedId.toString(),
+            cliente_id: clienteId,
 
             agente_id: agenteId,
             agente_tipo: agenteTipo,
@@ -4142,7 +4166,7 @@ app.post("/clientes", async (req, res) => {
     } catch (err) {
 
         // =============================================
-        // 7. TRATAR DUPLICIDADE
+        // 9. TRATAR DUPLICIDADE
         // =============================================
 
         if (err.code === 11000) {
@@ -4164,6 +4188,7 @@ app.post("/clientes", async (req, res) => {
     }
 
 });
+
 
 
 
