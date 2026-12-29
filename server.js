@@ -3960,15 +3960,21 @@ app.post("/clientes", async (req, res) => {
             });
         }
 
-        // =============================================
-        // 3. GERAR IDENTIFICADOR DO NOVO CLIENTE
-        // =============================================
 
-        const clienteId = String(await gerarId() || "").trim();
 
-        if (!clienteId) {
-        throw new Error("Não foi possível gerar o identificador do cliente.");
-        }
+	// =============================================
+	// 3. RECEBER ID GERADO PELO BACKEND WIX
+	// =============================================
+
+	const clienteId = String(dados.cliente_id || "").trim();
+
+	if (!clienteId) {
+    	return res.status(400).json({
+        ok: false,
+        erro: "cliente_id não foi informado."
+   	 });
+	}
+
 
         // =============================================
         // 4. IDENTIFICAR AGENTE DE ORIGEM
