@@ -10629,70 +10629,127 @@ const banco = db || req.app.locals.db;
         }
 
         // =========================================
-        // 4. BUSCAR CLIENTES
-        // =========================================
+// 4. BUSCAR CLIENTES PELOS DOIS IDENTIFICADORES
+// =========================================
 
-        const documentosClientes = await banco.collection("clientes")
-            .find(
+const documentosClientes = await banco.collection("clientes")
+    .find(
+        {
+            $or: [
                 {
                     _id: {
                         $in: clienteIds
                     }
                 },
                 {
-                    projection: {
-                        _id: 1,
-                        razao: 1
+                    cliente_id: {
+                        $in: clienteIds
                     }
                 }
-            )
-            .toArray();
-
-        console.log(
-            "🏢 DOCUMENTOS CLIENTES ENCONTRADOS:",
-            documentosClientes.length
-        );
-
-        // =========================================
-        // 5. ASSOCIAR USUÁRIO A CADA CLIENTE
-        // =========================================
-
-        const resultado = documentosClientes.map(cliente => {
-
-            const clienteId = String(cliente._id);
-
-            const usuario = usuarios.find(
-                u => String(u.cliente_id) === clienteId
-            );
-
-            return {
-                cliente_id: clienteId,
-                razao: cliente.razao || "Cliente sem razão social",
-                nivel: usuario?.nivel ?? null
-            };
-
-        });
-
-        console.log("📥 RESULTADO LOGIN:", resultado);
-
-        // =========================================
-        // 6. VERIFICAR CLIENTES SEM CADASTRO
-        // =========================================
-
-        const idsEncontrados = documentosClientes.map(
-            cliente => String(cliente._id)
-        );
-
-        const idsSemCadastro = clienteIds.filter(
-            id => !idsEncontrados.includes(id)
-        );
-
-        if (idsSemCadastro.length) {
-            console.warn(
-                "⚠️ CLIENTES SEM DOCUMENTO NA COLLECTION CLIENTES:",
-                idsSemCadastro
-            );
+            ]
+        },
+        {
+            projection: {
+                _id: 1,
+                cliente_id: 1,
+                razao: 1
+            }
         }
+    )
+    .toArray();
+
+console.log(
+    "🏢 DOCUMENTOS CLIENTES ENCONTRADOS:",
+    documentosClientes.length
+);
+
+console.log(
+    "📋 CLIENTES LOCALIZADOS:",
+    documentosClientes.map(c => ({
+        _id: String(c._id),
+        cliente_id: String(c.cliente_id || ""),
+        razao: c.razao
+    }))
+);
+
+// =========================================
+// 5. ASSOCIAR CADA USUÁRIO AO SEU CLIENTE
+// =========================================
+
+const resultado = [];
+const clientesJaIncluidos = new Set();
+
+for (const usuario of usuarios) {
+
+    const clienteIdUsuario = String(
+        usuario.cliente_id || ""
+    ).trim();
+
+    if (!clienteIdUsuario) continue;
+
+    const cliente = documentosClientes.find(c =>
+        String(c._id) === clienteIdUsuario ||
+        String(c.cliente_id || "") === clienteIdUsuario
+    );
+
+    if (!cliente) {
+
+        console.warn(
+            "⚠️ CLIENTE NÃO LOCALIZADO PARA USUÁRIO:",
+            {
+                usuario_id: usuario._id,
+                cliente_id: clienteIdUsuario
+            }
+        );
+
+        continue;
+    }
+
+    // EVITAR CLIENTE DUPLICADO
+    if (clientesJaIncluidos.has(clienteIdUsuario)) {
+        continue;
+    }
+
+    clientesJaIncluidos.add(clienteIdUsuario);
+
+    resultado.push({
+        cliente_id: clienteIdUsuario,
+        razao: cliente.razao || "Cliente sem razão social",
+        nivel: usuario.nivel ?? null
+    });
+
+}
+
+// =========================================
+// 6. VERIFICAR CLIENTES NÃO LOCALIZADOS
+// =========================================
+
+const idsRetornados = resultado.map(
+    cliente => cliente.cliente_id
+);
+
+const idsSemCadastro = clienteIds.filter(
+    id => !idsRetornados.includes(id)
+);
+
+if (idsSemCadastro.length) {
+
+    console.warn(
+        "⚠️ CLIENTES SEM DOCUMENTO CORRESPONDENTE:",
+        idsSemCadastro
+    );
+
+}
+
+console.log(
+    "📥 TOTAL DE CLIENTES PARA LOGIN:",
+    resultado.length
+);
+
+console.log(
+    "📥 RESULTADO LOGIN:",
+    resultado
+);
 
         // =========================================
         // 7. RETORNAR
